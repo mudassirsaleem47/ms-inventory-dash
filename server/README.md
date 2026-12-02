@@ -6,10 +6,15 @@ Node + Express + MongoDB (Mongoose). All money is in PKR.
 
 ## Run it
 
+This folder is a workspace of the repo's monorepo. Install and run from the repo root:
+
 ```
-cd server
 npm install
+npm run dev
 ```
+
+That starts the API and the web app together. The commands below also work from the root
+(`npm run dev:memory`, `npm test`, `npm run seed`) or from this folder.
 
 **Without a database (try it out):** `npm run dev:memory` starts a temporary in-memory
 MongoDB, fills it with MS Printer's product types, stock and a few demo orders, and runs

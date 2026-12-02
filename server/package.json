@@ -27,5 +27,10 @@
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.4.0"
+  },
+  "config": {
+    "mongodbMemoryServer": {
+      "downloadDir": "../node_modules/.cache/mongodb-memory-server"
+    }
   }
 }

@@ -4,11 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "dev:api": "npm --prefix server run dev",
-    "dev:api:memory": "npm --prefix server run dev:memory",
+    "dev": "concurrently -k -n web,api -c magenta,blue \"vite\" \"npm run dev -w server\"",
+    "dev:memory": "concurrently -k -n web,api -c magenta,blue \"vite\" \"npm run dev:memory -w server\"",
+    "dev:web": "vite",
+    "dev:api": "npm run dev -w server",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm test -w server",
+    "seed": "npm run seed -w server"
   },
   "dependencies": {
     "lucide-react": "^1.85.0",
@@ -20,7 +23,17 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.0"
+  },
+  "description": "MS Printer management app: React dashboard + Express API in one repo",
+  "workspaces": [
+    "server"
+  ],
+  "config": {
+    "mongodbMemoryServer": {
+      "downloadDir": "node_modules/.cache/mongodb-memory-server"
+    }
   }
 }

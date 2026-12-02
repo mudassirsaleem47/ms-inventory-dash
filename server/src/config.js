@@ -7,7 +7,8 @@ const required = (name, fallback) => {
 
 export const config = {
   env: process.env.NODE_ENV || 'development',
-  port: Number(process.env.PORT || 4000),
+  // API_PORT, not PORT: tools and hosts often set PORT for the web app, which would clash
+  port: Number(process.env.API_PORT || 4000),
   mongoUri: process.env.MONGODB_URI || '',
   // Database name inside the cluster (used even when the URI has none, which would mean "test")
   mongoDb: process.env.MONGODB_DB || 'ms-printer',
