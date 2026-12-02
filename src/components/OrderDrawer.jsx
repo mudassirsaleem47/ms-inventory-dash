@@ -1,0 +1,223 @@
+// One order in the side panel: its custom details, totals, the next steps in the status
+// flow, payments and history.
+import { useState } from 'react';
+import { Download, Phone } from 'lucide-react';
+import Leader from './Leader.jsx';
+import { Avatar, Button, Drawer, ICON } from './ui.jsx';
+import { ErrorState, Input, Loading, OrderStatus, Select } from './forms.jsx';
+import { api, useApi } from '../lib/api.js';
+import { NEXT_STATUSES, PAYMENT_METHODS, METHOD_LABEL, STATUS } from '../lib/shop.js';
+import { download, dueLabel, fmtDate, fmtDateTime, money, receiptText } from '../lib/format.js';
+import { toast } from '../lib/toast.js';
+import { play } from '../lib/sound.js';
+
+function specValue(field, v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (field?.type === 'date') return fmtDate(v);
+  if (field?.type === 'checkbox') return v ? 'Yes' : 'No';
+  if (Array.isArray(v)) return v.join(', ');
+  return String(v);
+}
+
+function ItemCard({ item }) {
+  const fields = item.productType?.fields || [];
+  const known = new Set(fields.map((f) => f.key));
+  // Answers to questions removed from the product later are still shown, with a readable name
+  const extra = Object.keys(item.specs || {}).filter((k) => !known.has(k))
+    .map((k) => ({ key: k, label: k.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()), type: typeof item.specs[k] === 'boolean' ? 'checkbox' : 'text' }));
+  const rows = [...fields, ...extra]
+    .map((f) => [f, specValue(f, item.specs?.[f.key])])
+    .filter(([, v]) => v !== null);
+  return (
+    <div className="rounded-2xl bg-raised/60 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-medium">{item.productName}</p>
+          {item.inventoryCode && <p className="font-mono text-xs text-fg-3">Design / stock {item.inventoryCode}</p>}
+        </div>
+        <p className="shrink-0 text-right text-sm tabular-nums">
+          <span className="text-fg-2">{item.quantity} × {money(item.unitPrice)}</span><br />
+          <span className="font-medium">{money(item.total)}</span>
+        </p>
+      </div>
+      {item.description && <p className="mt-2 text-sm text-fg-2">{item.description}</p>}
+      {rows.length > 0 && (
+        <div className="mt-3 space-y-1.5 text-sm">
+          {rows.map(([f, v]) => (
+            <Leader key={f.key} label={<span className="text-fg-2">{f.label}</span>} value={v} valueClassName="text-right" />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function OrderDrawer({ orderId, onClose, onChanged }) {
+  const { data, error, loading, reload } = useApi(orderId ? `/orders/${orderId}` : null, undefined, { enabled: !!orderId });
+  const [busy, setBusy] = useState(false);
+  const [pay, setPay] = useState({ amount: '', method: 'cash' });
+  const [payError, setPayError] = useState('');
+
+  const order = data?.order;
+  const payments = data?.payments || [];
+
+  const move = async (status) => {
+    setBusy(true);
+    try {
+      await api(`/orders/${order._id}/status`, { method: 'POST', body: { status } });
+      toast(`${order.orderNo} moved to ${STATUS[status].label}`);
+      await reload();
+      onChanged?.();
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addPayment = async (e) => {
+    e.preventDefault();
+    const amount = Number(pay.amount || order.balance);
+    if (!amount || amount <= 0) { setPayError('Enter an amount'); play('error'); return; }
+    setBusy(true);
+    setPayError('');
+    try {
+      await api(`/orders/${order._id}/payments`, { method: 'POST', body: { amount, method: pay.method } });
+      toast(`${money(amount)} received for ${order.orderNo}`);
+      setPay({ amount: '', method: pay.method });
+      await reload();
+      onChanged?.();
+    } catch (err) {
+      setPayError(err.message);
+      play('error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const slip = () => {
+    const lines = [
+      ['Customer', order.customer?.name], ['Phone', order.customer?.phone || '—'], ['Order date', fmtDate(order.createdAt)],
+      ['Due', fmtDate(order.dueDate)], null,
+      ...order.items.map((it) => [`${it.productName}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${it.quantity}`, money(it.total)]),
+      null, ['Total', money(order.total)], ['Paid', money(order.paid)], ['Balance', money(order.balance)],
+    ];
+    download(`${order.orderNo}.txt`, receiptText(`MS Printer · Order ${order.orderNo}`, lines), 'text/plain;charset=utf-8');
+    toast(`Slip for ${order.orderNo} saved`);
+  };
+
+  const next = order ? NEXT_STATUSES[order.status] || [] : [];
+  const forward = next.filter((s) => s !== 'cancelled');
+  const canCancel = next.includes('cancelled');
+
+  return (
+    <Drawer open={!!orderId} onClose={onClose} title={order ? `Order ${order.orderNo}` : 'Order'}
+      footer={order && <><Button variant="ghost" onClick={onClose}>Close</Button><Button icon={Download} onClick={slip}>Order slip</Button></>}>
+      {loading && !order && <Loading />}
+      {error && <ErrorState error={error} onRetry={reload} />}
+      {order && (
+        <>
+          <div className="flex items-center gap-3">
+            <Avatar name={order.customer?.name || '?'} className="size-10" />
+            <div className="min-w-0 flex-1">
+              <p className="font-medium">{order.customer?.name}</p>
+              <p className="truncate text-sm text-fg-2">{order.customer?.organization || order.customer?.phone}</p>
+            </div>
+            {order.customer?.phone && (
+              <a href={`tel:${order.customer.phone}`} className="grid size-9 place-items-center rounded-full bg-raised text-fg-2 hover:text-fg" aria-label="Call customer">
+                <Phone {...ICON} />
+              </a>
+            )}
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+            <OrderStatus status={order.status} />
+            {order.dueDate && (
+              <span className={dueLabel(order.dueDate).includes('late') && !['delivered', 'cancelled'].includes(order.status) ? 'text-neg' : 'text-fg-2'}>
+                Due {fmtDate(order.dueDate)} · {dueLabel(order.dueDate)}
+              </span>
+            )}
+            {order.priority === 'urgent' && <span className="rounded-full bg-neg/10 px-2.5 py-0.5 text-xs font-medium text-neg">Urgent</span>}
+          </div>
+
+          {forward.length > 0 && (
+            <div className="mt-5">
+              <p className="mb-2 text-xs text-fg-3">Move to</p>
+              <div className="flex flex-wrap gap-2">
+                {forward.map((s, i) => (
+                  <Button key={s} size="sm" variant={i === 0 ? 'primary' : 'secondary'} disabled={busy} onClick={() => move(s)}>
+                    {STATUS[s].label}
+                  </Button>
+                ))}
+                {canCancel && <Button size="sm" variant="danger" disabled={busy} onClick={() => move('cancelled')}>Cancel order</Button>}
+              </div>
+              {next.includes('printing') && <p className="mt-2 text-xs text-fg-3">Moving to Printing takes the cards / blanks out of stock</p>}
+            </div>
+          )}
+
+          <div className="mt-6 space-y-3">
+            {order.items.map((it) => <ItemCard key={it._id} item={it} />)}
+          </div>
+
+          <div className="mt-5 space-y-2 text-sm">
+            <Leader label={<span className="text-fg-2">Subtotal</span>} value={money(order.subtotal)} />
+            {order.discount > 0 && <Leader label={<span className="text-fg-2">Discount</span>} value={`−${money(order.discount)}`} />}
+            <Leader label="Total" value={money(order.total)} className="font-medium" />
+            <Leader label={<span className="text-fg-2">Paid</span>} value={money(order.paid)} valueClassName="text-pos" />
+            <Leader label="Balance" value={money(order.balance)} className="font-medium" valueClassName={order.balance > 0 ? 'text-neg' : ''} />
+          </div>
+
+          {order.balance > 0 && order.status !== 'cancelled' && (
+            <form onSubmit={addPayment} className="mt-5 rounded-2xl bg-raised/60 p-4">
+              <p className="mb-3 text-sm font-medium">Receive payment</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Input id="pay-amount" type="number" min="1" placeholder={String(order.balance)} value={pay.amount}
+                  onChange={(e) => setPay((p) => ({ ...p, amount: e.target.value }))} aria-label="Amount" />
+                <Select id="pay-method" options={PAYMENT_METHODS} value={pay.method}
+                  onChange={(e) => setPay((p) => ({ ...p, method: e.target.value }))} aria-label="Method" />
+              </div>
+              {payError && <p className="mt-2 text-xs text-neg">{payError}</p>}
+              <Button type="submit" variant="primary" className="mt-3 w-full" disabled={busy} data-sound="none">
+                Receive {money(Number(pay.amount) || order.balance)}
+              </Button>
+            </form>
+          )}
+
+          {payments.length > 0 && (
+            <>
+              <h3 className="mt-6 mb-2 text-sm font-medium">Payments</h3>
+              <ul className="space-y-1.5 text-sm">
+                {payments.map((p) => (
+                  <li key={p._id}>
+                    <Leader label={<span className="text-fg-2">{fmtDate(p.date)} · {METHOD_LABEL[p.method]}{p.kind === 'advance' ? ' · advance' : ''}{p.kind === 'refund' ? ' · refund' : ''}</span>}
+                      value={`${p.kind === 'refund' ? '−' : ''}${money(p.amount)}`} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {order.notes && (
+            <>
+              <h3 className="mt-6 mb-1 text-sm font-medium">Notes</h3>
+              <p className="text-sm whitespace-pre-line text-fg-2">{order.notes}</p>
+            </>
+          )}
+
+          <h3 className="mt-6 mb-2 text-sm font-medium">History</h3>
+          <ol className="space-y-2 text-sm">
+            {[...order.statusHistory].reverse().map((h, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="mt-2 size-1.5 shrink-0 rounded-full bg-fg-3" />
+                <div>
+                  <p>{STATUS[h.status]?.label}{h.by?.name ? <span className="text-fg-3"> by {h.by.name}</span> : null}</p>
+                  <p className="font-mono text-xs text-fg-3">{fmtDateTime(h.at)}{h.note ? ` · ${h.note}` : ''}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </Drawer>
+  );
+}

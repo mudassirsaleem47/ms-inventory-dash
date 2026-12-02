@@ -1,0 +1,325 @@
+// Taking an order at the counter. Pick or add the customer, add one or more items; each
+// item's form is built from its product type's fields (a wedding card asks for the card
+// design and the couple's details, a shield for the recipient and award…).
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
+import Leader from '../components/Leader.jsx';
+import { Avatar, Button, Card, CardHead, ICON, PageHeader, Segmented } from '../components/ui.jsx';
+import { ErrorState, Input, Loading, Select, Textarea } from '../components/forms.jsx';
+import SpecField, { groupFields } from '../components/SpecField.jsx';
+import { api, useApi, useDebounced } from '../lib/api.js';
+import { CUSTOMER_TYPES, PAYMENT_METHODS } from '../lib/shop.js';
+import { money } from '../lib/format.js';
+import { toast } from '../lib/toast.js';
+import { play } from '../lib/sound.js';
+
+let itemSeq = 0;
+const newItem = () => ({ key: ++itemSeq, productType: '', inventoryCode: '', quantity: '', unitPrice: '', description: '', specs: {} });
+
+// ---------- Customer ----------
+function CustomerPicker({ value, onChange, errors }) {
+  const [q, setQ] = useState('');
+  const term = useDebounced(q, 250);
+  const found = useApi('/customers', { q: term, limit: 6 }, { enabled: term.length > 0 && !value.id && !value.isNew });
+
+  if (value.id) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl bg-raised/60 p-3">
+        <Avatar name={value.name} className="size-10" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">{value.name}</p>
+          <p className="truncate text-sm text-fg-2">{[value.organization, value.phone].filter(Boolean).join(' · ')}</p>
+        </div>
+        <Button size="icon" variant="ghost" onClick={() => onChange({})} aria-label="Change customer"><X {...ICON} /></Button>
+      </div>
+    );
+  }
+
+  if (value.isNew) {
+    const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
+    return (
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input id="c-name" label="Name" required value={value.name || ''} onChange={set('name')} error={errors['newCustomer.name']} autoFocus />
+          <Input id="c-phone" label="Phone" type="tel" placeholder="0300-1234567" value={value.phone || ''} onChange={set('phone')} />
+          <Select id="c-type" label="Type" options={CUSTOMER_TYPES} value={value.type || 'individual'} onChange={set('type')} />
+          <Input id="c-org" label="School / business" value={value.organization || ''} onChange={set('organization')} />
+        </div>
+        <button type="button" onClick={() => onChange({})} className="text-sm text-fg-2 hover:text-fg">Pick an existing customer instead</button>
+      </div>
+    );
+  }
+
+  const results = found.data?.customers || [];
+  return (
+    <div>
+      <div className="relative">
+        <Search {...ICON} className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-fg-3" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, phone or school"
+          aria-label="Search customers"
+          className="h-11 w-full rounded-2xl border border-line-strong bg-surface pr-4 pl-10 text-sm outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:ring-[3px] focus:ring-ring" />
+      </div>
+      {errors.customer && <p className="mt-1.5 text-xs text-neg">{errors.customer}</p>}
+      {term && (
+        <ul className="mt-2 overflow-hidden rounded-2xl bg-raised/60">
+          {results.map((c) => (
+            <li key={c._id}>
+              <button type="button" onClick={() => onChange({ id: c._id, name: c.name, phone: c.phone, organization: c.organization })}
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors duration-150 hover:bg-raised">
+                <Avatar name={c.name} />
+                <span className="min-w-0 flex-1"><span className="block font-medium">{c.name}</span>
+                  <span className="block truncate text-xs text-fg-3">{[c.organization, c.phone].filter(Boolean).join(' · ')}</span></span>
+              </button>
+            </li>
+          ))}
+          {!found.loading && results.length === 0 && <li className="px-4 py-3 text-sm text-fg-2">No customer found for “{term}”</li>}
+        </ul>
+      )}
+      <Button className="mt-3" icon={UserPlus} onClick={() => onChange({ isNew: true, name: q, type: 'individual' })}>New customer</Button>
+    </div>
+  );
+}
+
+// ---------- One item ----------
+function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors }) {
+  const type = types.find((t) => t._id === item.productType);
+  const stock = useApi('/inventory', { category: type?.inventoryCategory, limit: 200 }, { enabled: !!type?.inventoryCategory });
+  const stockItems = stock.data?.items || [];
+  const chosenStock = stockItems.find((s) => s.code === item.inventoryCode);
+  const err = (k) => errors[`items.${index}.${k}`];
+  const set = (patch) => onChange({ ...item, ...patch });
+  const price = item.unitPrice !== '' ? Number(item.unitPrice) : (chosenStock?.salePrice || type?.defaultPrice || 0);
+
+  // Group fields as the product type defines them
+  const groups = useMemo(() => groupFields(type?.fields), [type]);
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-medium">Item {index + 1}{type ? ` · ${type.name}` : ''}</h2>
+        {canRemove && <Button size="icon" variant="ghost" onClick={onRemove} aria-label={`Remove item ${index + 1}`}><Trash2 {...ICON} /></Button>}
+      </div>
+
+      <div className="mt-4">
+        <p className="mb-2 text-sm font-medium">What is the customer ordering?<span className="text-neg"> *</span></p>
+        <div className="flex flex-wrap gap-2">
+          {types.map((t) => (
+            <button key={t._id} type="button" aria-pressed={item.productType === t._id}
+              onClick={() => set({ productType: t._id, inventoryCode: '', unitPrice: '', specs: {}, quantity: item.quantity || t.minQuantity })}
+              className={`h-9 rounded-full px-4 text-sm transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
+                item.productType === t._id ? 'bg-accent text-on-accent' : 'bg-raised text-fg-2 hover:text-fg'
+              }`}>
+              {t.name}
+            </button>
+          ))}
+        </div>
+        {err('productType') && <p className="mt-1.5 text-xs text-neg">{err('productType')}</p>}
+      </div>
+
+      {type && (
+        <div className="animate-rise">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            {type.inventoryCategory && (
+              <Select id={`i${index}-stock`} className="sm:col-span-2"
+                label={type.slug === 'wedding-card' ? 'Card design number' : 'From stock'}
+                hint={chosenStock ? `${chosenStock.quantity} ${chosenStock.unit} in stock` : undefined}
+                placeholder={stock.loading ? 'Loading stock…' : type.slug === 'wedding-card' ? 'Choose the design from the sample book' : 'Not from stock'}
+                options={stockItems.map((s) => [s.code, `${s.code} · ${s.name}${s.salePrice ? ` · ${money(s.salePrice)}` : ''}`])}
+                value={item.inventoryCode} error={err('inventoryCode')}
+                onChange={(e) => set({ inventoryCode: e.target.value, unitPrice: '' })} />
+            )}
+            <Input id={`i${index}-qty`} label={`Quantity (${type.unit})`} required type="number" min={type.minQuantity}
+              hint={type.minQuantity > 1 ? `minimum ${type.minQuantity}` : undefined}
+              value={item.quantity} error={err('quantity')}
+              onChange={(e) => set({ quantity: e.target.value === '' ? '' : Number(e.target.value) })} />
+            <Input id={`i${index}-price`} label={`Price per ${type.unit}`} type="number" min="0"
+              placeholder={String(chosenStock?.salePrice || type.defaultPrice || 0)} hint="leave empty for the usual price"
+              value={item.unitPrice} onChange={(e) => set({ unitPrice: e.target.value === '' ? '' : Number(e.target.value) })} />
+          </div>
+
+          {groups.map(([group, fields]) => (
+            <fieldset key={group || 'details'} className="mt-6">
+              <legend className="mb-3 text-xs font-medium text-fg-3">{group || 'Details'}</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {fields.map((f) => (
+                  <SpecField key={f.key} id={`i${index}-${f.key}`} field={f} value={item.specs[f.key]} error={err(`specs.${f.key}`)}
+                    onChange={(v) => set({ specs: { ...item.specs, [f.key]: v } })} />
+                ))}
+              </div>
+            </fieldset>
+          ))}
+
+          <Textarea id={`i${index}-desc`} className="mt-6" label="Anything else for this item" rows={2}
+            value={item.description} onChange={(e) => set({ description: e.target.value })} />
+
+          <p className="mt-4 text-right text-sm text-fg-2">
+            {Number(item.quantity) || 0} × {money(price)} = <span className="font-medium text-fg">{money((Number(item.quantity) || 0) * price)}</span>
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------- The page ----------
+export default function NewOrder() {
+  const navigate = useNavigate();
+  const typesQ = useApi('/product-types');
+  const types = typesQ.data?.productTypes || [];
+  const [customer, setCustomer] = useState({});
+  const [items, setItems] = useState(() => [newItem()]);
+  const [details, setDetails] = useState({ dueDate: '', priority: 'normal', discount: '', notes: '' });
+
+  // Coming from a calculator: /orders/new?product=wedding-card&qty=400&price=89&note=…
+  const [params] = useSearchParams();
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || !types.length) return;
+    prefilled.current = true;
+    const want = params.get('product');
+    const t = want && types.find((x) => x.slug === want || x._id === want);
+    if (!t) return;
+    const qty = Number(params.get('qty')) || t.minQuantity;
+    const price = params.get('price');
+    setItems([{ ...newItem(), productType: t._id, inventoryCode: params.get('code') || '', quantity: qty, unitPrice: price ? Number(price) : '' }]);
+    if (params.get('note')) setDetails((d) => ({ ...d, notes: params.get('note') }));
+    toast(`${t.name} filled in from the calculator`);
+  }, [types, params]);
+  const [advance, setAdvance] = useState({ amount: '', method: 'cash' });
+  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Live totals (the server recalculates and is the source of truth)
+  const [stockPrices, setStockPrices] = useState({});
+  useEffect(() => {
+    const codes = items.map((i) => i.inventoryCode).filter((c) => c && !(c in stockPrices));
+    codes.forEach((code) => api(`/inventory/${encodeURIComponent(code)}`).then((d) => setStockPrices((p) => ({ ...p, [code]: d.item.salePrice }))).catch(() => {}));
+  }, [items, stockPrices]);
+
+  const lineTotal = (it) => {
+    const t = types.find((x) => x._id === it.productType);
+    const price = it.unitPrice !== '' ? Number(it.unitPrice) : (stockPrices[it.inventoryCode] || t?.defaultPrice || 0);
+    return (Number(it.quantity) || 0) * price;
+  };
+  const subtotal = items.reduce((s, it) => s + lineTotal(it), 0);
+  const discount = Math.min(Number(details.discount) || 0, subtotal);
+  const total = subtotal - discount;
+  const adv = Number(advance.amount) || 0;
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setErrors({});
+    setFormError('');
+    const er = {};
+    if (!customer.id && !customer.isNew) er.customer = 'Pick a customer or add a new one';
+    if (customer.isNew && !customer.name?.trim()) er['newCustomer.name'] = 'Enter the customer name';
+    items.forEach((it, i) => { if (!it.productType) er[`items.${i}.productType`] = 'Choose what is being ordered'; });
+    if (adv > total) er.advance = 'Advance is more than the total';
+    if (Object.keys(er).length) { setErrors(er); setFormError('Please fill in the highlighted fields'); play('error'); return; }
+
+    const body = {
+      ...(customer.id ? { customer: customer.id } : { newCustomer: { name: customer.name.trim(), phone: customer.phone || undefined, type: customer.type || 'individual', organization: customer.organization || undefined } }),
+      items: items.map((it) => ({
+        productType: it.productType,
+        inventoryCode: it.inventoryCode || undefined,
+        quantity: Number(it.quantity) || 0,
+        unitPrice: it.unitPrice === '' ? undefined : Number(it.unitPrice),
+        description: it.description || undefined,
+        specs: Object.fromEntries(Object.entries(it.specs).filter(([, v]) => v !== '' && v !== undefined && !(Array.isArray(v) && !v.length))),
+      })),
+      priority: details.priority,
+      dueDate: details.dueDate || undefined,
+      discount: Number(details.discount) || 0,
+      notes: details.notes || undefined,
+      ...(adv > 0 ? { advance: { amount: adv, method: advance.method } } : {}),
+    };
+
+    setSaving(true);
+    try {
+      const { order } = await api('/orders', { method: 'POST', body });
+      toast(`Order ${order.orderNo} saved`);
+      navigate(`/orders?open=${order.orderNo}`);
+    } catch (err) {
+      setErrors(err.fieldErrors || {});
+      setFormError(err.message);
+      play('error');
+      setSaving(false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  if (typesQ.loading) return <Loading label="Loading products" />;
+  if (typesQ.error) return <ErrorState error={typesQ.error} onRetry={typesQ.reload} />;
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-6">
+      <PageHeader title="New order" meta="Customer, what they want, and the details to print">
+        <Button variant="ghost" onClick={() => navigate('/orders')}>Cancel</Button>
+      </PageHeader>
+
+      {formError && <div role="alert" className="animate-rise rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{formError}</div>}
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-6">
+          <Card>
+            <CardHead title="Customer" />
+            <div className="mt-4"><CustomerPicker value={customer} onChange={setCustomer} errors={errors} /></div>
+          </Card>
+
+          {items.map((it, i) => (
+            <ItemEditor key={it.key} item={it} index={i} types={types} errors={errors} canRemove={items.length > 1}
+              onChange={(next) => setItems((list) => list.map((x) => (x.key === it.key ? next : x)))}
+              onRemove={() => setItems((list) => list.filter((x) => x.key !== it.key))} />
+          ))}
+          <Button icon={Plus} onClick={() => setItems((list) => [...list, newItem()])}>Add another item</Button>
+
+          <Card>
+            <CardHead title="Delivery and notes" />
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Input id="due" label="Due date" type="date" value={details.dueDate} onChange={(e) => setDetails((d) => ({ ...d, dueDate: e.target.value }))} />
+              <div>
+                <p className="mb-2 text-sm font-medium">Priority</p>
+                <Segmented label="Priority" value={details.priority} onChange={(v) => setDetails((d) => ({ ...d, priority: v }))}
+                  options={[['normal', 'Normal'], ['urgent', 'Urgent']]} />
+              </div>
+              <Textarea id="notes" className="sm:col-span-2" label="Notes for the designer / press" value={details.notes}
+                onChange={(e) => setDetails((d) => ({ ...d, notes: e.target.value }))} />
+            </div>
+          </Card>
+        </div>
+
+        <Card className="xl:sticky xl:top-20">
+          <CardHead title="Total" />
+          <div className="mt-4 space-y-2 text-sm">
+            {items.map((it, i) => {
+              const t = types.find((x) => x._id === it.productType);
+              return <Leader key={it.key} label={<span className="text-fg-2">{t ? `${t.name}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${Number(it.quantity) || 0}` : `Item ${i + 1}`}</span>} value={money(lineTotal(it))} />;
+            })}
+          </div>
+          <div className="my-4 border-t border-dashed border-line-strong" />
+          <Input id="discount" label="Discount" type="number" min="0" placeholder="0" value={details.discount}
+            onChange={(e) => setDetails((d) => ({ ...d, discount: e.target.value }))} />
+          <div className="mt-4 space-y-2 text-sm">
+            <Leader label={<span className="text-fg-2">Subtotal</span>} value={money(subtotal)} />
+            {discount > 0 && <Leader label={<span className="text-fg-2">Discount</span>} value={`−${money(discount)}`} />}
+            <Leader label="Total" value={money(total)} className="text-base font-medium" />
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <Input id="adv" label="Advance" type="number" min="0" placeholder="0" value={advance.amount} error={errors.advance}
+              onChange={(e) => setAdvance((a) => ({ ...a, amount: e.target.value }))} />
+            <Select id="adv-method" label="Paid by" options={PAYMENT_METHODS} value={advance.method}
+              onChange={(e) => setAdvance((a) => ({ ...a, method: e.target.value }))} />
+          </div>
+          <div className="mt-4">
+            <Leader label="Balance due" value={money(Math.max(0, total - adv))} className="font-medium" valueClassName={total - adv > 0 ? 'text-neg' : ''} />
+          </div>
+          <Button type="submit" variant="primary" className="mt-6 h-11 w-full" disabled={saving} data-sound="none">
+            {saving ? 'Saving…' : 'Save order'}
+          </Button>
+        </Card>
+      </div>
+    </form>
+  );
+}

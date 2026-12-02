@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Phone, UserPlus } from 'lucide-react';
+import Leader from '../components/Leader.jsx';
+import { Avatar, Button, Card, Drawer, EmptyRow, ICON, PageHeader, Pagination, SearchInput, Segmented, TD, TR, Table, Th } from '../components/ui.jsx';
+import { ErrorState, Input, Loading, OrderStatus, Select, Textarea } from '../components/forms.jsx';
+import { api, useApi, useDebounced } from '../lib/api.js';
+import { CUSTOMER_LABEL, CUSTOMER_TYPES } from '../lib/shop.js';
+import { fmtDate, money } from '../lib/format.js';
+import { toast } from '../lib/toast.js';
+import { play } from '../lib/sound.js';
+
+const PAGE = 15;
+const empty = { name: '', phone: '', whatsapp: '', type: 'individual', organization: '', city: '', address: '', notes: '' };
+
+function CustomerForm({ initial, onSaved, onCancel }) {
+  const [form, setForm] = useState({ ...empty, ...initial });
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
+
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    const body = Object.fromEntries(Object.entries(form).filter(([k, v]) => k in empty && v !== ''));
+    try {
+      const d = initial?._id
+        ? await api(`/customers/${initial._id}`, { method: 'PATCH', body })
+        : await api('/customers', { method: 'POST', body });
+      toast(initial?._id ? 'Customer updated' : `${d.customer.name} added`);
+      onSaved(d.customer);
+    } catch (err) {
+      setErrors({ ...err.fieldErrors, form: err.message });
+      play('error');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} noValidate className="space-y-4">
+      {errors.form && <p className="rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{errors.form}</p>}
+      <Input id="cf-name" label="Name" required value={form.name} onChange={set('name')} error={errors.name} autoFocus />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input id="cf-phone" label="Phone" type="tel" value={form.phone} onChange={set('phone')} />
+        <Input id="cf-wa" label="WhatsApp" type="tel" value={form.whatsapp} onChange={set('whatsapp')} />
+        <Select id="cf-type" label="Type" options={CUSTOMER_TYPES} value={form.type} onChange={set('type')} />
+        <Input id="cf-org" label="School / business" value={form.organization} onChange={set('organization')} />
+        <Input id="cf-city" label="City" value={form.city} onChange={set('city')} />
+      </div>
+      <Textarea id="cf-addr" label="Address" rows={2} value={form.address} onChange={set('address')} />
+      <Textarea id="cf-notes" label="Notes" rows={2} value={form.notes} onChange={set('notes')} />
+      <div className="flex justify-end gap-2 pt-2">
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={saving} data-sound="none">{saving ? 'Saving…' : 'Save customer'}</Button>
+      </div>
+    </form>
+  );
+}
+
+function CustomerDetail({ id, onEdit }) {
+  const navigate = useNavigate();
+  const { data, error, loading, reload } = useApi(`/customers/${id}`);
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  const { customer: c, orders, summary } = data;
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        <Avatar name={c.name} className="size-10" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">{c.name}</p>
+          <p className="truncate text-sm text-fg-2">{c.organization || CUSTOMER_LABEL[c.type]}</p>
+        </div>
+        {c.phone && <a href={`tel:${c.phone}`} className="grid size-9 place-items-center rounded-full bg-raised text-fg-2 hover:text-fg" aria-label="Call"><Phone {...ICON} /></a>}
+      </div>
+      <div className="mt-6 space-y-2 text-sm">
+        {c.phone && <Leader label={<span className="text-fg-2">Phone</span>} value={c.phone} valueClassName="font-mono text-xs" />}
+        {c.whatsapp && <Leader label={<span className="text-fg-2">WhatsApp</span>} value={c.whatsapp} valueClassName="font-mono text-xs" />}
+        {c.city && <Leader label={<span className="text-fg-2">City</span>} value={c.city} />}
+        <Leader label={<span className="text-fg-2">Customer since</span>} value={fmtDate(c.createdAt)} />
+        <Leader label={<span className="text-fg-2">Orders</span>} value={summary.orders} />
+        <Leader label={<span className="text-fg-2">Billed</span>} value={money(summary.billed)} />
+        <Leader label={<span className="text-fg-2">Paid</span>} value={money(summary.paid)} valueClassName="text-pos" />
+        <Leader label="Still owes" value={money(summary.outstanding)} className="font-medium" valueClassName={summary.outstanding > 0 ? 'text-neg' : ''} />
+      </div>
+      {c.address && <p className="mt-4 text-sm text-fg-2">{c.address}</p>}
+      {c.notes && <p className="mt-2 text-sm whitespace-pre-line text-fg-2">{c.notes}</p>}
+      <div className="mt-5 flex gap-2">
+        <Button size="sm" onClick={onEdit}>Edit details</Button>
+      </div>
+      <h3 className="mt-8 mb-3 text-sm font-medium">Orders</h3>
+      {orders.length === 0 ? <p className="text-sm text-fg-2">No orders yet</p> : (
+        <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-raised/60">
+          {orders.map((o) => (
+            <li key={o._id}>
+              <button type="button" onClick={() => navigate(`/orders?open=${o.orderNo}`)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-raised">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{o.items.map((it) => it.productName).join(', ')}</p>
+                  <p className="font-mono text-xs text-fg-3">{o.orderNo} · {fmtDate(o.createdAt)}</p>
+                </div>
+                <div className="text-right">
+                  <p className="font-medium tabular-nums">{money(o.total)}</p>
+                  <p className="text-xs"><OrderStatus status={o.status} /></p>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+export default function Customers() {
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('all');
+  const [page, setPage] = useState(1);
+  const [panel, setPanel] = useState(null); // { mode: 'view'|'edit'|'new', customer? }
+  const term = useDebounced(q);
+  useEffect(() => setPage(1), [term, type]);
+
+  useEffect(() => {
+    const o = params.get('open');
+    if (o) { setPanel({ mode: 'view', id: o }); setParams({}, { replace: true }); }
+  }, [params, setParams]);
+
+  const list = useApi('/customers', { q: term, type: type === 'all' ? undefined : type, page, limit: PAGE });
+  const customers = list.data?.customers || [];
+
+  const close = () => setPanel(null);
+  const saved = (c) => { list.reload(); setPanel({ mode: 'view', id: c._id }); };
+
+  return (
+    <>
+      <PageHeader title="Customers" meta={list.data ? `${list.data.total} customers` : 'People, schools and businesses who order from you'}>
+        <Button variant="primary" icon={UserPlus} onClick={() => setPanel({ mode: 'new' })}>New customer</Button>
+      </PageHeader>
+
+      <Card flush>
+        <div className="flex flex-wrap items-center justify-between gap-3 p-6 pb-4">
+          <Segmented label="Filter by type" value={type} onChange={setType} options={[['all', 'All'], ...CUSTOMER_TYPES]} />
+          <SearchInput value={q} onChange={setQ} placeholder="Name, phone or school" className="w-full sm:w-72" />
+        </div>
+        {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.loading && !list.data ? <Loading /> : (
+          <Table animKey={`${type}|${page}`} head={<><Th>Customer</Th><Th>Phone</Th><Th>Type</Th><Th>City</Th><Th>Added</Th></>}>
+            {customers.map((c) => (
+              <tr key={c._id} className={`${TR} cursor-pointer active:bg-raised`} onClick={() => setPanel({ mode: 'view', id: c._id })}>
+                <td className={TD}>
+                  <div className="flex items-center gap-2.5">
+                    <Avatar name={c.name} />
+                    <span className="leading-tight"><span className="block font-medium">{c.name}</span>
+                      {c.organization && <span className="block text-xs text-fg-3">{c.organization}</span>}</span>
+                  </div>
+                </td>
+                <td className={`${TD} font-mono text-xs text-fg-2`}>{c.phone || '—'}</td>
+                <td className={`${TD} text-fg-2`}>{CUSTOMER_LABEL[c.type]}</td>
+                <td className={`${TD} text-fg-2`}>{c.city || '—'}</td>
+                <td className={`${TD} font-mono text-xs text-fg-3`}>{fmtDate(c.createdAt)}</td>
+              </tr>
+            ))}
+            {customers.length === 0 && <EmptyRow cols={5}>{term ? `No customers match “${term}”` : 'No customers yet. They are added automatically when you take an order.'}</EmptyRow>}
+          </Table>
+        )}
+        {list.data && <Pagination page={page} pageSize={PAGE} total={list.data.total} onPage={setPage} />}
+      </Card>
+
+      <Drawer open={!!panel} onClose={close}
+        title={panel?.mode === 'new' ? 'New customer' : panel?.mode === 'edit' ? 'Edit customer' : 'Customer'}>
+        {panel?.mode === 'view' && <CustomerDetail key={panel.id} id={panel.id} onEdit={async () => {
+          const d = await api(`/customers/${panel.id}`);
+          setPanel({ mode: 'edit', customer: d.customer });
+        }} />}
+        {(panel?.mode === 'new' || panel?.mode === 'edit') && (
+          <CustomerForm key={panel.customer?._id || 'new'} initial={panel.customer} onSaved={saved} onCancel={close} />
+        )}
+      </Drawer>
+    </>
+  );
+}

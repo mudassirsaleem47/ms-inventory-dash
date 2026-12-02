@@ -1,0 +1,346 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Graphite neutrals, one ledger-green accent. Light is the default, .dark swaps the ramp. */
+:root {
+  --bg: #f2f2f3;
+  --deep: #ebebed;
+  --surface: #ffffff;
+  --raised: #f4f4f5;
+  --fg: #171717;
+  --fg-2: #525252;
+  --fg-3: #737373;
+  --line: rgba(23, 23, 23, 0.08);
+  --line-strong: rgba(23, 23, 23, 0.16);
+  --accent: #2f7d5b;
+  --accent-ink: #2a7052;
+  --on-accent: #ffffff;
+  --btn: #2f7d5b;
+  --btn-hover: #286b4e;
+  --btn-fg: #ffffff;
+  --pos: #16a34a;
+  --neg: #dc2626;
+  --warn: #b7791f;
+  --ring: rgba(47, 125, 91, 0.18);
+  --scroll-thumb: rgba(23, 23, 23, 0.18);
+  --scroll-thumb-hover: rgba(23, 23, 23, 0.34);
+  color-scheme: light;
+}
+.dark {
+  --bg: #111112;
+  --deep: #0c0c0d;
+  --surface: #1a1a1c;
+  --raised: #252528;
+  --fg: #ededed;
+  --fg-2: #a1a1a6;
+  --fg-3: #85858b;
+  --line: rgba(237, 237, 237, 0.08);
+  --line-strong: rgba(237, 237, 237, 0.14);
+  --accent: #5bbf91;
+  --accent-ink: #6cc79d;
+  --on-accent: #0f1712;
+  --btn: #ededed;
+  --btn-hover: #ffffff;
+  --btn-fg: #141415;
+  --pos: #4cc38a;
+  --neg: #e5484d;
+  --warn: #d9a54a;
+  --ring: rgba(91, 191, 145, 0.22);
+  --scroll-thumb: rgba(237, 237, 237, 0.16);
+  --scroll-thumb-hover: rgba(237, 237, 237, 0.32);
+  color-scheme: dark;
+}
+
+/* Sidebar: a deep ledger-green panel in both themes. It re-points the tokens, so every
+   utility inside (text-fg, bg-raised, border-line…) picks the light-on-green version. */
+.sidebar-tint {
+  --sidebar: #14291f;
+  --bg: #14291f;
+  --surface: rgba(255, 255, 255, 0.1);
+  --raised: rgba(255, 255, 255, 0.07);
+  --fg: #eef4f0;
+  --fg-2: #b4c7bc;
+  --fg-3: #87a193;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #74d6a5;
+  --btn: #eef4f0;
+  --btn-hover: #ffffff;
+  --btn-fg: #14291f;
+  --ring: rgba(116, 214, 165, 0.3);
+  --scroll-thumb: rgba(255, 255, 255, 0.18);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
+  color: var(--fg);
+  background-color: var(--sidebar);
+}
+.dark .sidebar-tint {
+  --sidebar: #10211a;
+  --bg: #10211a;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-deep: var(--deep);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-btn: var(--btn);
+  --color-btn-hover: var(--btn-hover);
+  --color-btn-fg: var(--btn-fg);
+  --color-pos: var(--pos);
+  --color-neg: var(--neg);
+  --color-warn: var(--warn);
+  --color-ring: var(--ring);
+}
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* Motion scale: 150ms feedback, 200ms small UI (menus, fades, pops), 300ms panels and
+     entrances. Longer values are reserved for the rarely seen login preview. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);        /* strong ease-out for UI */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);    /* on-screen movement */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);     /* iOS-like drawer curve */
+  --animate-rise: rise 300ms var(--ease-out) both;
+  --animate-menu: menu 200ms var(--ease-out) both;
+  --animate-fade: fade 200ms var(--ease-out) both;
+  --animate-drawer: drawer 300ms var(--ease-drawer) both;
+  --animate-pop: pop 200ms var(--ease-out) both;
+  --animate-palette: palette 180ms var(--ease-out) both;
+
+  @keyframes palette {
+    from { opacity: 0; transform: translateY(-6px) scale(0.97); filter: blur(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  --animate-slide: slide 300ms var(--ease-out) both;
+
+  @keyframes pop {
+    from { opacity: 0; transform: rotate(-30deg) scale(0.9); }
+    to { opacity: 1; transform: none; }
+  }
+  --animate-grow: grow 700ms var(--ease-out) both;
+  --animate-draw: draw 1400ms var(--ease-out) both;
+  --animate-print: print 900ms var(--ease-out) both;
+
+  @keyframes grow {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  @keyframes draw {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes print {
+    from { clip-path: inset(0 0 100% 0); transform: translateY(-12px); }
+    to { clip-path: inset(0 0 0 0); transform: none; }
+  }
+  @keyframes rise-sm {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes slide {
+    from { opacity: 0; transform: translateX(var(--from, 12px)); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes drawer {
+    from { opacity: 0; transform: translateX(16px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes menu {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* Thin custom scrollbars everywhere instead of the browser's own */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+}
+/* Scrolls, but shows no scrollbar (the sidebar) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+/* Browsers without the ::-webkit-scrollbar styles (Firefox) */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+input:focus-visible {
+  outline: none;
+}
+
+/* Page sections rise in one after another, 60ms apart */
+.stagger > * {
+  animation: rise 400ms var(--ease-out) both;
+}
+.stagger > *:nth-child(2) { animation-delay: 60ms; }
+.stagger > *:nth-child(3) { animation-delay: 120ms; }
+.stagger > *:nth-child(4) { animation-delay: 180ms; }
+.stagger > *:nth-child(5) { animation-delay: 240ms; }
+.stagger > *:nth-child(n + 6) { animation-delay: 300ms; }
+
+/* Table rows cascade in when the page, filter or sort changes (not while typing) */
+.rows-in > tr {
+  animation: rise-sm 320ms var(--ease-out) both;
+}
+.rows-in > tr:nth-child(2) { animation-delay: 30ms; }
+.rows-in > tr:nth-child(3) { animation-delay: 60ms; }
+.rows-in > tr:nth-child(4) { animation-delay: 90ms; }
+.rows-in > tr:nth-child(5) { animation-delay: 120ms; }
+.rows-in > tr:nth-child(6) { animation-delay: 150ms; }
+.rows-in > tr:nth-child(7) { animation-delay: 180ms; }
+.rows-in > tr:nth-child(n + 8) { animation-delay: 210ms; }
+
+/* Smooth color change while the theme switches (class is added for ~250ms) */
+.theme-anim,
+.theme-anim * {
+  transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out),
+    color 200ms var(--ease-out) !important;
+}
+
+/* Materials: translucent layers that let content show through, like Apple's glass.
+   Thicker for big surfaces, dark for small floating feedback. */
+.material {
+  background-color: color-mix(in oklab, var(--surface) 80%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+}
+.material-thick {
+  background-color: color-mix(in oklab, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(40px) saturate(1.6);
+  backdrop-filter: blur(40px) saturate(1.6);
+}
+.material-dark {
+  background-color: rgba(28, 28, 30, 0.82);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+}
+
+/* Toasts rise from the bottom edge and leave the same way (Sonner-style 400ms ease) */
+.toast {
+  transition: transform 400ms ease, opacity 400ms ease;
+}
+.toast[data-state='enter'] {
+  transform: translateY(calc(100% + 24px));
+  opacity: 0;
+}
+.toast[data-state='leave'] {
+  transform: translateY(calc(100% + 24px));
+  opacity: 0;
+  transition-duration: 250ms;
+}
+
+/* People who ask for less transparency get solid surfaces */
+@media (prefers-reduced-transparency: reduce) {
+  .material,
+  .material-thick,
+  .material-bar {
+    background-color: var(--surface) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .material-bar { background-color: var(--bg) !important; }
+  .material-dark {
+    background-color: #1c1c1e;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* More contrast: stronger lines and muted text, and edges on floating surfaces */
+@media (prefers-contrast: more) {
+  :root {
+    --line: rgba(23, 23, 23, 0.2);
+    --line-strong: rgba(23, 23, 23, 0.4);
+    --fg-3: #595959;
+  }
+  .dark {
+    --line: rgba(237, 237, 237, 0.22);
+    --line-strong: rgba(237, 237, 237, 0.42);
+    --fg-3: #a8a8ad;
+  }
+  .material,
+  .material-thick {
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+}
+
+/* A paper receipt with a torn, scalloped bottom edge */
+.receipt {
+  -webkit-mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat,
+    radial-gradient(circle at 50% 100%, transparent 4px, #000 4.5px) bottom / 12px 6px repeat-x;
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 6px) no-repeat,
+    radial-gradient(circle at 50% 100%, transparent 4px, #000 4.5px) bottom / 12px 6px repeat-x;
+}
+
+/* Reduced motion: no delays and no movement, but keep short fades and color feedback */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-delay: 0ms !important;
+    transition-delay: 0ms !important;
+    transition-property: color, background-color, border-color, opacity, box-shadow !important;
+  }
+  /* entrances become a short fade, without movement */
+  .stagger > *,
+  .rows-in > tr,
+  .animate-rise,
+  .animate-drawer,
+  .animate-slide,
+  .animate-menu,
+  .animate-print,
+  .animate-palette,
+  .animate-pop {
+    animation: fade 150ms var(--ease-out) both !important;
+  }
+  /* decorative growth and line drawing: show the final state */
+  .animate-grow,
+  .animate-draw,
+  .animate-spin {
+    animation: none !important;
+  }
+}
