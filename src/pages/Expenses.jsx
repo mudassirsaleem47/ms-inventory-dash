@@ -1,3 +1,4 @@
+import { confirm } from '../lib/confirm.js';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Card, Drawer, EmptyRow, ICON, PageHeader, Pagination, Segmented, TD, TR, Table, Th } from '../components/ui.jsx';
@@ -57,7 +58,7 @@ export default function Expenses() {
   const expenses = list.data?.expenses || [];
 
   const remove = async (e) => {
-    if (!window.confirm(`Delete this ${money(e.amount)} expense? This cannot be undone.`)) return;
+    if (!(await confirm({ title: 'Delete this expense?', message: `${money(e.amount)} will be removed from expenses and reports. This cannot be undone.`, confirmLabel: 'Delete expense' }))) return;
     try {
       await api(`/expenses/${e._id}`, { method: 'DELETE' });
       toast('Expense deleted');

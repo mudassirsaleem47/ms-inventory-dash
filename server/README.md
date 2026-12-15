@@ -26,8 +26,8 @@ the API on http://localhost:4000. Data is lost when it stops.
 2. Atlas → Database Access: add a database user. Network Access: allow your IP (and later your server's IP).
 3. Atlas → Connect → Drivers: copy the connection string.
 4. In `server/.env`, set `MONGODB_URI=` to that string, with `/ms-printer` as the database name before the `?`.
-5. `npm run seed` adds product types, starting stock and the owner account from
-   `SEED_OWNER_EMAIL` / `SEED_OWNER_PASSWORD` in `.env`. Add `-- --demo` for sample orders.
+5. `npm run seed` adds product types and the owner account from
+   `SEED_OWNER_EMAIL` / `SEED_OWNER_PASSWORD` in `.env`. Add `-- --demo` for sample stock and orders.
 6. `npm run dev` (restarts on changes) or `npm start`.
 
 `npm test` runs the API tests against an in-memory MongoDB.

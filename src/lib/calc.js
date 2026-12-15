@@ -30,25 +30,21 @@ export function quoteTiers(input, quantities) {
 }
 
 /**
- * Wedding card order. Per card: blank card + printing + inserts + envelope (+ foil per card).
- * One-time: design charge + foil block / die.
+ * Wedding card from the rate list. The rate is per 100 cards, and each card comes with
+ * `innersIncluded` inners (the list's PCS). If the customer wants more inners per card, each
+ * extra one costs `innerPerPc` per card. Discount and other charges are Rs for the whole order.
  */
-export function weddingCard({ qty, cardPrice, printPerCard, inserts, insertPrice, envelopePrice, foil, foilPerCard, foilSetup, designCharge, discount }) {
+export function weddingCard({ qty, ratePer100, innersIncluded = 0, innersWanted = 0, innerPerPc = 0, other = 0, discount = 0 }) {
   const q = Math.max(0, Math.floor(n(qty)));
-  const perCard = n(cardPrice) + n(printPerCard) + n(inserts) * n(insertPrice) + n(envelopePrice) + (foil ? n(foilPerCard) : 0);
-  const cards = perCard * q;
-  const oneTime = n(designCharge) + (foil ? n(foilSetup) : 0);
-  const subtotal = cards + oneTime;
-  const total = Math.max(0, subtotal - n(discount));
+  const cards = (q / 100) * n(ratePer100);
+  const inners = Math.max(0, Math.floor(n(innersWanted)) - Math.max(0, Math.floor(n(innersIncluded))));
+  const innerCost = q * inners * n(innerPerPc);
+  const subtotal = cards + innerCost + n(other);
+  const off = Math.min(n(discount), subtotal);
+  const total = subtotal - off;
   return {
-    qty: q, perCard, cards, oneTime, subtotal, discount: Math.min(n(discount), subtotal), total,
-    perCardAllIn: q ? total / q : 0, advance: roundUp(total / 2, 100),
-    lines: [
-      ['Blank card', n(cardPrice)], ['Printing', n(printPerCard)],
-      ...(n(inserts) ? [[`${n(inserts)} insert card${n(inserts) > 1 ? 's' : ''}`, n(inserts) * n(insertPrice)]] : []),
-      ...(n(envelopePrice) ? [['Envelope', n(envelopePrice)]] : []),
-      ...(foil ? [['Foil', n(foilPerCard)]] : []),
-    ],
+    qty: q, cards, inners, innerCost, other: n(other), subtotal, discount: off, total,
+    perCard: q ? total / q : 0, per100: q ? (total / q) * 100 : 0, advance: roundUp(total / 2, 100),
   };
 }
 
@@ -87,18 +83,24 @@ export function sheetsNeeded({ qty, ups, wastagePct = 0, sides = 1, sheetPrice =
   return { base, waste, sheets, paperCost, printCost, total: paperCost + printCost, perPiece: q ? (paperCost + printCost) / q : 0 };
 }
 
-const TO_FT = { ft: 1, in: 1 / 12, m: 3.28084, cm: 0.0328084 };
-
-/** Flex / banner / sticker by area: width × height in any unit, priced per sq ft. */
-export function areaPrice({ width, height, unit = 'ft', pieces = 1, rate, minSqft = 0, eyeletsPerPiece = 0, eyeletPrice = 0, extra = 0 }) {
-  const wFt = n(width) * (TO_FT[unit] || 1);
-  const hFt = n(height) * (TO_FT[unit] || 1);
-  const sqftEach = wFt * hFt;
-  const p = Math.max(0, Math.floor(n(pieces)));
-  const billedEach = Math.max(sqftEach, n(minSqft));
-  const sqft = billedEach * p;
-  const printing = sqft * n(rate);
-  const eyelets = p * n(eyeletsPerPiece) * n(eyeletPrice);
-  const total = printing + eyelets + n(extra);
-  return { wFt, hFt, sqftEach, billedEach, sqft, printing, eyelets, extra: n(extra), total, perPiece: p ? total / p : 0 };
+/**
+ * Flex: one or more sizes in one order, each width × height in feet × pieces.
+ * costRate is what a sq ft costs the shop, sellRate what the customer is charged;
+ * discount (Rs) comes off the customer's total. Profit = what the customer pays − our cost.
+ */
+export function flexPrice({ sizes = [], costRate, sellRate, discount = 0 }) {
+  const lines = sizes.map((s) => {
+    const sqftEach = n(s.width) * n(s.height);
+    const pieces = Math.max(0, Math.floor(n(s.pieces)));
+    const sqft = sqftEach * pieces;
+    return { width: n(s.width), height: n(s.height), pieces, sqftEach, sqft, amount: sqft * n(sellRate) };
+  });
+  const pieces = lines.reduce((a, l) => a + l.pieces, 0);
+  const sqft = lines.reduce((a, l) => a + l.sqft, 0);
+  const cost = sqft * n(costRate);
+  const amount = sqft * n(sellRate);
+  const off = Math.min(n(discount), amount);
+  const total = amount - off;
+  const profit = total - cost;
+  return { lines, pieces, sqft, cost, amount, discount: off, total, profit, marginPct: total ? (profit / total) * 100 : 0 };
 }

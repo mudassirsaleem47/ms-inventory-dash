@@ -2,7 +2,8 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Graphite neutrals, one ledger-green accent. Light is the default, .dark swaps the ramp. */
+/* MS Printers branding (msprinters.pk): ink-black neutrals, the logo's red as the accent and
+   its gold-orange for focus and highlights. Light is the default, .dark swaps the ramp. */
 :root {
   --bg: #f2f2f3;
   --deep: #ebebed;
@@ -13,16 +14,20 @@
   --fg-3: #737373;
   --line: rgba(23, 23, 23, 0.08);
   --line-strong: rgba(23, 23, 23, 0.16);
-  --accent: #2f7d5b;
-  --accent-ink: #2a7052;
+  --accent: #d61f26;
+  --accent-ink: #b5141b;
   --on-accent: #ffffff;
-  --btn: #2f7d5b;
-  --btn-hover: #286b4e;
+  --gold: #fe9903;
+  --gold-ink: #b86a00;
+  --brand: #d61f26; /* the logo red, kept even where --accent is re-pointed */
+  --brand-text: #d61f26;
+  --btn: #d61f26;
+  --btn-hover: #bc1a20;
   --btn-fg: #ffffff;
   --pos: #16a34a;
-  --neg: #dc2626;
+  --neg: #c81e1e;
   --warn: #b7791f;
-  --ring: rgba(47, 125, 91, 0.18);
+  --ring: rgba(254, 153, 3, 0.28);
   --scroll-thumb: rgba(23, 23, 23, 0.18);
   --scroll-thumb-hover: rgba(23, 23, 23, 0.34);
   color-scheme: light;
@@ -37,46 +42,51 @@
   --fg-3: #85858b;
   --line: rgba(237, 237, 237, 0.08);
   --line-strong: rgba(237, 237, 237, 0.14);
-  --accent: #5bbf91;
-  --accent-ink: #6cc79d;
-  --on-accent: #0f1712;
-  --btn: #ededed;
-  --btn-hover: #ffffff;
-  --btn-fg: #141415;
+  --accent: #ff4a50;
+  --accent-ink: #ff6b70;
+  --on-accent: #ffffff;
+  --gold: #ffad33;
+  --gold-ink: #ffbe5c;
+  --brand-text: #ff4a50;
+  --btn: #e3262d;
+  --btn-hover: #f03a41;
+  --btn-fg: #ffffff;
   --pos: #4cc38a;
-  --neg: #e5484d;
+  --neg: #ff5a5f;
   --warn: #d9a54a;
-  --ring: rgba(91, 191, 145, 0.22);
+  --ring: rgba(255, 173, 51, 0.3);
   --scroll-thumb: rgba(237, 237, 237, 0.16);
   --scroll-thumb-hover: rgba(237, 237, 237, 0.32);
   color-scheme: dark;
 }
 
-/* Sidebar: a deep ledger-green panel in both themes. It re-points the tokens, so every
-   utility inside (text-fg, bg-raised, border-line…) picks the light-on-green version. */
+/* Sidebar: the ink-black of the website's top bar in both themes, with the gold-orange as
+   its accent. It re-points the tokens, so every utility inside picks the light-on-ink version. */
 .sidebar-tint {
-  --sidebar: #14291f;
-  --bg: #14291f;
+  --sidebar: #171717;
+  --bg: #171717;
   --surface: rgba(255, 255, 255, 0.1);
   --raised: rgba(255, 255, 255, 0.07);
-  --fg: #eef4f0;
-  --fg-2: #b4c7bc;
-  --fg-3: #87a193;
+  --fg: #f5f5f5;
+  --fg-2: #bdbdbd;
+  --fg-3: #8f8f8f;
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.16);
-  --accent: #74d6a5;
-  --btn: #eef4f0;
+  --accent: #fe9903;
+  --gold-ink: #fe9903;
+  --brand-text: #ff4a50;
+  --btn: #f5f5f5;
   --btn-hover: #ffffff;
-  --btn-fg: #14291f;
-  --ring: rgba(116, 214, 165, 0.3);
+  --btn-fg: #171717;
+  --ring: rgba(254, 153, 3, 0.35);
   --scroll-thumb: rgba(255, 255, 255, 0.18);
   --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
   color: var(--fg);
   background-color: var(--sidebar);
 }
 .dark .sidebar-tint {
-  --sidebar: #10211a;
-  --bg: #10211a;
+  --sidebar: #0e0e0f;
+  --bg: #0e0e0f;
 }
 
 @theme inline {
@@ -92,6 +102,10 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-on-accent: var(--on-accent);
+  --color-gold: var(--gold);
+  --color-gold-ink: var(--gold-ink);
+  --color-brand: var(--brand);
+  --color-brand-text: var(--brand-text);
   --color-btn: var(--btn);
   --color-btn-hover: var(--btn-hover);
   --color-btn-fg: var(--btn-fg);
@@ -102,7 +116,7 @@
 }
 
 @theme {
-  --font-sans: "Geist", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Poppins", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   /* Motion scale: 150ms feedback, 200ms small UI (menus, fades, pops), 300ms panels and
      entrances. Longer values are reserved for the rarely seen login preview. */
@@ -205,7 +219,7 @@
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
 input:focus-visible {
@@ -259,6 +273,73 @@ input:focus-visible {
   backdrop-filter: blur(20px) saturate(1.8);
 }
 
+/* macOS Golden Gate: the sidebar runs to the window edge as a translucent panel with a hairline
+   divider, and surfaces get a darkened edge plus a brighter highlight along the top. */
+.material-sidebar {
+  background-color: color-mix(in oklab, var(--deep) 78%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow: inset -1px 0 0 var(--line-strong);
+}
+.glass-edge {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    0 4px 14px -6px rgba(0, 0, 0, 0.08);
+}
+.dark .glass-edge {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 4px 14px -6px rgba(0, 0, 0, 0.5);
+}
+
+/* Progressive blur (iOS scroll-edge style). Six stacked layers, each blurring more than the
+   last and masked to a narrower band nearer the top, so the blur itself fades out downward
+   instead of stopping at a hard edge. A soft tint gradient sits on top of them. */
+.progressive-blur {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: calc(100% + 32px);
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom,
+    color-mix(in oklab, var(--bg) 82%, transparent) 0%,
+    color-mix(in oklab, var(--bg) 55%, transparent) 50%,
+    transparent 100%);
+}
+.progressive-blur > i {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.progressive-blur > i:nth-child(1) {
+  backdrop-filter: blur(1px);
+  mask: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+}
+.progressive-blur > i:nth-child(2) {
+  backdrop-filter: blur(2px);
+  mask: linear-gradient(to bottom, #000 0%, #000 50%, transparent 85%);
+}
+.progressive-blur > i:nth-child(3) {
+  backdrop-filter: blur(4px);
+  mask: linear-gradient(to bottom, #000 0%, #000 40%, transparent 72%);
+}
+.progressive-blur > i:nth-child(4) {
+  backdrop-filter: blur(8px);
+  mask: linear-gradient(to bottom, #000 0%, #000 30%, transparent 60%);
+}
+.progressive-blur > i:nth-child(5) {
+  backdrop-filter: blur(14px) saturate(1.4);
+  mask: linear-gradient(to bottom, #000 0%, #000 20%, transparent 48%);
+}
+.progressive-blur > i:nth-child(6) {
+  backdrop-filter: blur(24px) saturate(1.6);
+  mask: linear-gradient(to bottom, #000 0%, transparent 36%);
+}
+
 /* Toasts rise from the bottom edge and leave the same way (Sonner-style 400ms ease) */
 .toast {
   transition: transform 400ms ease, opacity 400ms ease;
@@ -283,6 +364,8 @@ input:focus-visible {
     backdrop-filter: none !important;
   }
   .material-bar { background-color: var(--bg) !important; }
+  .material-sidebar { background-color: var(--deep); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .progressive-blur > i { display: none; }
   .material-dark {
     background-color: #1c1c1e;
     -webkit-backdrop-filter: none;

@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { Check, Eye, EyeOff, Printer } from 'lucide-react';
+import { Check, Eye, EyeOff } from 'lucide-react';
 import Leader from './Leader.jsx';
 
-export function Logo() {
+// The MS Printers logo (public/logo.webp, transparent). Its "Printers" is ink-black, so on a
+// dark background it sits on a white plate: always in the sidebar, and in dark mode elsewhere.
+export function Logo({ onDark = false, className = 'h-9' }) {
+  const plate = onDark ? 'rounded-xl bg-white px-2.5 py-1.5' : 'dark:rounded-xl dark:bg-white dark:px-2.5 dark:py-1.5';
   return (
-    <div className="flex items-center gap-2 text-base font-semibold">
-      <Printer className="size-4.5 text-accent" strokeWidth={1.75} />
-      MS Printer
-    </div>
+    <span className={`inline-flex ${plate}`}>
+      <img src="/logo.webp" alt="MS Printers: Print, Design, Deliver" width="1640" height="389" className={`w-auto ${className}`} draggable="false" />
+    </span>
   );
 }
 
@@ -43,7 +45,7 @@ function Receipt() {
   return (
     <div className="receipt w-60 rotate-[-2deg] bg-[#f6f4ef] px-5 pt-5 pb-8 font-mono text-xs text-[#1f1b16] shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
       <div className="flex items-center justify-between">
-        <span className="font-sans text-sm font-semibold">MS Printer</span>
+        <span className="font-sans text-sm font-semibold">MS Printers</span>
         <span className="text-[#6b6459]">Sample</span>
       </div>
       <div className="mt-4 space-y-1.5 text-[#4a443b]">

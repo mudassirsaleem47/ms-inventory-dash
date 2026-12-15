@@ -12,6 +12,7 @@ import { productTypesRouter, customersRouter } from './routes/catalog.js';
 import { inventoryRouter } from './routes/inventory.js';
 import { ordersRouter } from './routes/orders.js';
 import { paymentsRouter, expensesRouter, reportsRouter } from './routes/finance.js';
+import { ratesRouter } from './routes/rates.js';
 
 export function createApp() {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp() {
   app.use('/api/payments', paymentsRouter);
   app.use('/api/expenses', expensesRouter);
   app.use('/api/reports', reportsRouter);
+  app.use('/api/rates', ratesRouter);
 
   app.use('/api', (_req, _res) => { throw new HttpError(404, 'No such API endpoint'); });
   app.use(errorHandler);

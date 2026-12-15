@@ -2,14 +2,15 @@
 // and area pricing for flex / banners. Inputs are remembered on this computer; results can
 // start a new order or be copied for WhatsApp.
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Calculator, ClipboardCopy, Grid3x3, Heart, Ruler } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
+import { ArrowRight, Calculator, ClipboardCopy, Grid3x3, Heart, Plus, Ruler, Trash2 } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
-import { AnimatedValue, Button, Card, CardHead, PageHeader, Segmented, Switch } from '../components/ui.jsx';
+import { AnimatedValue, Button, Card, CardHead, PageHeader, Segmented } from '../components/ui.jsx';
 import { Input, Select } from '../components/forms.jsx';
 import { useApi } from '../lib/api.js';
-import { areaPrice, quote, quoteTiers, sheetLayout, sheetsNeeded, weddingCard } from '../lib/calc.js';
-import { cents, money, num } from '../lib/format.js';
+import { flexPrice, quote, quoteTiers, sheetLayout, sheetsNeeded, weddingCard } from '../lib/calc.js';
+import { cents, money, monthName, num } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 
 // ---------- small helpers ----------
@@ -75,7 +76,7 @@ function QuoteTool({ seed }) {
   const productName = products.find((p) => p.slug === f.product)?.name || 'Printing';
 
   const text = [
-    'MS Printer · Quote',
+    'MS Printers · Quote',
     `${productName}: ${num(r.qty)} pcs`,
     `Rate: ${money(r.unitPrice)} per piece`,
     `Total: ${money(r.price)}`,
@@ -129,73 +130,120 @@ function QuoteTool({ seed }) {
 }
 
 // ---------- 2. Wedding card ----------
+// Pick the book (card company), then type the design number: its rate per 100 cards and its
+// extra-inner rate come from that book's latest rate list on the Rates page. One inner is
+// included in the rate.
 function WeddingCardTool() {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const ratesReq = useApi('/rates');
+  const books = ratesReq.data?.rates?.books || [];
   const stock = useApi('/inventory', { category: 'card', limit: 200 });
-  const designs = stock.data?.items || [];
-  const [f, set] = usePersisted('wedding', {
-    design: '', qty: 300, cardPrice: 45, printPerCard: 15, inserts: 1, insertPrice: 5, envelopePrice: 8, foil: false, foilPerCard: 6, foilSetup: 1500, designCharge: 1000, discount: 0,
-  });
-  const r = weddingCard(f);
-  const unit = r.qty ? Math.ceil(r.perCardAllIn) : 0;
+  const [f, set] = usePersisted('wedding-list', { book: '', design: '', qty: 300, rate: '', inners: '', innerRate: '', other: 0, discount: 0 });
+  const book = books.find((b) => b._id === f.book) || books[0];
+  const listReq = useApi(book ? `/rates/books/${book._id}/current` : null, undefined, { enabled: !!book });
+  const current = listReq.data?.list;
+  const list = current?.rows || [];
 
-  const pickDesign = (code) => {
-    const d = designs.find((x) => x.code === code);
-    set({ design: code, ...(d?.salePrice ? { cardPrice: d.salePrice } : {}) });
-  };
+  const code = String(f.design || '').trim().toUpperCase();
+  const card = code ? list.find((c) => c.code === code) : null;
+  const listRate = card?.ratePer100;
+  const listInner = card?.extraInnerPerPc ?? book?.extraInnerPerPc ?? 0;
+  const included = card?.innersIncluded ?? 0; // PCS from the list; empty: the list doesn't say
+  const innersWanted = f.inners === '' || f.inners == null ? included : f.inners;
+  const ratePer100 = f.rate === '' || f.rate == null ? (listRate ?? '') : f.rate;
+  const innerPerPc = f.innerRate === '' || f.innerRate == null ? listInner : f.innerRate;
+  const rateChanged = f.rate !== '' && f.rate != null && listRate != null && Number(f.rate) !== Number(listRate);
+  const innerChanged = f.innerRate !== '' && f.innerRate != null && Number(f.innerRate) !== Number(listInner);
+  const r = weddingCard({ qty: f.qty, ratePer100, innersIncluded: included, innersWanted, innerPerPc, other: f.other, discount: f.discount });
+  const inStock = code && (stock.data?.items || []).some((d) => d.code === code);
+  const unit = r.qty ? Math.round((r.total / r.qty) * 100) / 100 : 0;
+
+  // A new design number starts from its list rates again
+  const pickDesign = (v) => set({ design: v, rate: '', inners: '', innerRate: '' });
 
   const text = [
-    'MS Printer · Wedding card quote',
-    `${f.design ? `Design ${f.design}, ` : ''}${num(r.qty)} cards`,
-    ...r.lines.map(([l, v]) => `${l}: ${money(v)} per card`),
-    r.oneTime ? `Design${f.foil ? ' and foil block' : ''}: ${money(r.oneTime)}` : null,
+    'MS Printers · Wedding card quote',
+    `${book && code ? `${book.name}, ` : ''}${code ? `Design ${code}, ` : ''}${num(r.qty)} cards`,
+    `Cards: ${money(Number(ratePer100) || 0)} per 100 = ${money(r.cards)}`,
+    `Inners per card: ${num(Number(innersWanted) || 0)}${included ? ` (${included} included)` : ''}`,
+    r.inners ? `${r.inners} extra inner${r.inners > 1 ? 's' : ''} × ${num(r.qty)} cards at ${money(Number(innerPerPc) || 0)}: ${money(r.innerCost)}` : null,
+    r.other ? `Other: ${money(r.other)}` : null,
     r.discount ? `Discount: −${money(r.discount)}` : null,
-    `Total: ${money(r.total)} (${money(unit)} per card)`,
+    `Total: ${money(r.total)}`,
     `Advance: ${money(r.advance)}`,
   ].filter(Boolean).join('\n');
+
+  const noBooks = ratesReq.data && books.length === 0;
+  const noList = book && listReq.data && list.length === 0;
+  const ratesLink = can('owner', 'manager')
+    ? <Link to="/rates" className="font-medium text-fg underline underline-offset-2">Rates page</Link>
+    : 'Rates page (ask the owner)';
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card>
-        <CardHead title="Card order" meta="Pick the design to use its price, then add printing and extras" />
+        <CardHead title="Card order" meta="Pick the book, then type the design number. Its rate comes from the book's latest rate list." />
+        {(noBooks || noList) && (
+          <p className="mt-4 rounded-2xl bg-raised/60 px-4 py-3 text-sm text-fg-2">
+            {noBooks ? 'No card books saved yet. Add them' : `${book.name} has no rate list yet. Upload it`} on the {ratesLink}, or type the rate below.
+          </p>
+        )}
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Select id="w-design" className="sm:col-span-2" label="Card design" placeholder="Choose from the sample book (optional)"
-            options={designs.map((d) => [d.code, `${d.code} · ${d.name}${d.salePrice ? ` · ${money(d.salePrice)}` : ''}`])}
-            value={f.design} onChange={(e) => pickDesign(e.target.value)} />
-          <NumField id="w-qty" label="Number of cards" step="1" value={f.qty} onChange={(v) => set({ qty: v })} />
-          <NumField id="w-card" label="Blank card price" value={f.cardPrice} onChange={(v) => set({ cardPrice: v })} />
-          <NumField id="w-print" label="Printing per card" value={f.printPerCard} onChange={(v) => set({ printPerCard: v })} />
-          <NumField id="w-env" label="Envelope per card" hint="0 if none" value={f.envelopePrice} onChange={(v) => set({ envelopePrice: v })} />
-          <NumField id="w-ins" label="Insert cards per set" step="1" value={f.inserts} onChange={(v) => set({ inserts: v })} />
-          <NumField id="w-insp" label="Price per insert" value={f.insertPrice} onChange={(v) => set({ insertPrice: v })} />
-          <NumField id="w-design-charge" label="Design charge" hint="one time" value={f.designCharge} onChange={(v) => set({ designCharge: v })} />
-          <NumField id="w-disc" label="Discount" value={f.discount} onChange={(v) => set({ discount: v })} />
-          <label className="flex items-center gap-3 text-sm sm:col-span-2">
-            <Switch checked={f.foil} onChange={(v) => set({ foil: v })} label="Foil printing" />
-            <span className="font-medium">Gold / silver foil</span>
-          </label>
-          {f.foil && (
-            <>
-              <NumField id="w-foilpc" label="Foil per card" value={f.foilPerCard} onChange={(v) => set({ foilPerCard: v })} />
-              <NumField id="w-foilset" label="Foil block / die" hint="one time" value={f.foilSetup} onChange={(v) => set({ foilSetup: v })} />
-            </>
+          {books.length > 0 && (
+            <Select id="w-book" label="Book" hint={current ? `${monthName(current.month)} list` : ''} value={book?._id || ''}
+              onChange={(e) => set({ book: e.target.value, rate: '', inners: '', innerRate: '' })} options={books.map((b) => [b._id, b.name])} />
           )}
+          <div>
+            <Input id="w-design" label="Design number" list="w-designs" autoComplete="off" placeholder="e.g. 1042"
+              value={f.design} onChange={(e) => pickDesign(e.target.value)} onFocus={(e) => e.target.select()}
+              hint={!code ? '' : card ? (card.name || 'found in rate list') : 'not in the rate list'} />
+            <datalist id="w-designs">
+              {list.map((c) => <option key={c.code} value={c.code}>{`${money(c.ratePer100)} per 100${c.name ? ` · ${c.name}` : ''}`}</option>)}
+            </datalist>
+          </div>
+          <NumField id="w-qty" label="Number of cards" step="1" value={f.qty} onChange={(v) => set({ qty: v })} />
+          <div>
+            <NumField id="w-rate" label="Rate per 100 cards" hint={listRate == null ? 'type the rate' : rateChanged ? 'changed for this order' : 'from rate list'}
+              value={ratePer100} onChange={(v) => set({ rate: v })} />
+            {rateChanged && (
+              <button type="button" onClick={() => set({ rate: '' })} className="mt-1.5 text-xs text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+                Back to list rate ({money(listRate)})
+              </button>
+            )}
+          </div>
+          <NumField id="w-inners" label="Inners per card" hint={card ? (card.innersIncluded != null ? `${card.innersIncluded} come with this card` : 'list doesn\'t say how many come') : ''} step="1" value={innersWanted} onChange={(v) => set({ inners: v })} />
+          {r.inners > 0 && (
+            <div>
+              <NumField id="w-innerrate" label="Extra inner, per piece" hint={innerChanged ? 'changed for this order' : card?.extraInnerPerPc != null ? 'this card' : 'book default'}
+                value={innerPerPc} onChange={(v) => set({ innerRate: v })} />
+              {innerChanged && (
+                <button type="button" onClick={() => set({ innerRate: '' })} className="mt-1.5 text-xs text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+                  Back to {money(listInner)}
+                </button>
+              )}
+            </div>
+          )}
+          <NumField id="w-other" label="Other charges" hint="Rs, optional" value={f.other} onChange={(v) => set({ other: v })} />
+          <NumField id="w-disc" label="Discount (Rs)" value={f.discount} onChange={(v) => set({ discount: v })} />
         </div>
       </Card>
-      <ResultCard title="Wedding card total" total={r.total} sub={`${money(unit)} per card all-in for ${num(r.qty)} cards`}
+      <ResultCard title="Wedding card total" total={r.total} sub={r.qty ? `${money(unit)} per card · ${num(r.qty)} cards` : 'Enter the number of cards'}
         actions={<>
-          <Button variant="primary" icon={ArrowRight} disabled={!r.qty}
-            onClick={() => navigate(startOrderUrl({ product: 'wedding-card', code: f.design, qty: r.qty, price: unit, note: `${f.design ? `Design ${f.design}. ` : ''}Quoted ${money(r.total)}${r.oneTime ? ` incl. ${money(r.oneTime)} one-time` : ''}.` }))}>
+          <Button variant="primary" icon={ArrowRight} disabled={!r.qty || !r.total}
+            onClick={() => navigate(startOrderUrl({ product: 'wedding-card', code: inStock ? code : '', qty: r.qty, price: unit,
+              note: `${book && code ? `${book.name} ` : ''}${code ? `Design ${code}. ` : ''}${money(Number(ratePer100) || 0)} per 100${r.inners ? `, ${r.inners} extra inner${r.inners > 1 ? 's' : ''}` : ''}${r.discount ? `, discount ${money(r.discount)}` : ''}. Total ${money(r.total)}.` }))}>
             Start order
           </Button>
           <Button icon={ClipboardCopy} onClick={() => copyText(text)}>Copy for WhatsApp</Button>
         </>}>
-        {r.lines.map(([l, v]) => <Leader key={l} label={<span className="text-fg-2">{l}</span>} value={`${money(v)}`} />)}
-        <Leader label="Per card" value={money(r.perCard)} className="font-medium" />
+        <Leader label={<span className="text-fg-2">{num(r.qty)} cards at {money(Number(ratePer100) || 0)} / 100</span>} value={money(r.cards)} />
+        {r.inners > 0 && <Leader label={<span className="text-fg-2">{r.inners} extra inner{r.inners > 1 ? 's' : ''} per card at {money(Number(innerPerPc) || 0)}</span>} value={money(r.innerCost)} />}
+        {r.other > 0 && <Leader label={<span className="text-fg-2">Other charges</span>} value={money(r.other)} />}
+        <Leader label={<span className="text-fg-2">Discount</span>} value={r.discount ? `−${money(r.discount)}` : money(0)} />
+        <Leader label="Customer pays" value={money(r.total)} className="font-medium" />
         <div className="my-3 border-t border-dashed border-line-strong" />
-        <Leader label={<span className="text-fg-2">{num(r.qty)} cards</span>} value={money(r.cards)} />
-        {r.oneTime > 0 && <Leader label={<span className="text-fg-2">One-time</span>} value={money(r.oneTime)} />}
-        {r.discount > 0 && <Leader label={<span className="text-fg-2">Discount</span>} value={`−${money(r.discount)}`} />}
+        <Leader label={<span className="text-fg-2">Works out to</span>} value={`${money(r.per100)} per 100`} />
         <Leader label="Suggested advance (half)" value={money(r.advance)} className="font-medium" />
       </ResultCard>
     </div>
@@ -302,58 +350,108 @@ function SheetTool({ onSendToQuote }) {
   );
 }
 
-// ---------- 4. Area (flex, banner, sticker) ----------
-function AreaTool() {
+// ---------- 4. Flex ----------
+// The shop's rates are saved once (cost per sq ft, usual selling rate). For each job:
+// one or more sizes (3-4 flexes of different sizes in one order), the selling rate for this
+// customer (starts at the usual one) and a discount.
+const newSize = (width = '', height = '', pieces = 1) => ({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, width, height, pieces });
+const sizeText = (l) => `${l.width} × ${l.height} ft${l.pieces > 1 ? ` × ${num(l.pieces)}` : ''}`;
+
+function FlexTool() {
   const navigate = useNavigate();
-  const products = useProducts();
-  const [f, set] = usePersisted('area', { product: 'general-printing', width: 8, height: 4, unit: 'ft', pieces: 1, rate: 45, minSqft: 0, eyeletsPerPiece: 4, eyeletPrice: 10, extra: 0 });
-  const r = areaPrice(f);
-  const billedSqft = Math.ceil(r.sqft);
-  const unitPrice = billedSqft ? Math.ceil(r.total / billedSqft) : 0;
+  const { can } = useAuth();
+  const saved = useApi('/rates').data?.rates?.flex;
+  const rates = useMemo(() => {
+    if (saved && (saved.costRate || saved.sellRate)) return saved;
+    // Not set on the Rates page yet: use what was typed here before
+    try { const old = JSON.parse(localStorage.getItem('calc:flex-rates') || 'null'); if (old) return { costRate: Number(old.costRate) || 0, sellRate: Number(old.sellRate) || 0 }; } catch { /* ignore */ }
+    return { costRate: 0, sellRate: 0 };
+  }, [saved]);
+  const [f, set] = usePersisted('flex', { sizes: [newSize(8, 4, 1)], sellRate: '', discount: 0 });
+  const sizes = f.sizes?.length ? f.sizes : [newSize(8, 4, 1)];
+  const setSize = (id, patch) => set({ sizes: sizes.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
+  const addSize = () => set({ sizes: [...sizes, newSize()] });
+  const removeSize = (id) => set({ sizes: sizes.length > 1 ? sizes.filter((s) => s.id !== id) : [newSize()] });
+  const sellRate = f.sellRate === '' || f.sellRate == null ? rates.sellRate : f.sellRate;
+  const rateChanged = f.sellRate !== '' && f.sellRate != null && Number(f.sellRate) !== Number(rates.sellRate);
+  const r = flexPrice({ sizes, discount: f.discount, costRate: rates.costRate, sellRate });
+  const filled = r.lines.filter((l) => l.sqft > 0);
+  const sqftRounded = Math.ceil(r.sqft);
+
   const text = [
-    'MS Printer · Quote',
-    `${num(Number(f.pieces) || 0)} × ${f.width} × ${f.height} ${f.unit} (${r.sqft.toFixed(1)} sq ft)`,
-    `Printing: ${money(r.printing)} at ${money(Number(f.rate) || 0)} per sq ft`,
-    r.eyelets ? `Eyelets: ${money(r.eyelets)}` : null,
-    r.extra ? `Extra: ${money(r.extra)}` : null,
+    'MS Printers · Flex quote',
+    ...filled.map((l) => `${sizeText(l)} = ${l.sqft.toFixed(1)} sq ft`),
+    filled.length > 1 ? `Total area: ${r.sqft.toFixed(1)} sq ft` : null,
+    `Rate: ${money(Number(sellRate) || 0)} per sq ft = ${money(r.amount)}`,
+    r.discount ? `Discount: −${money(r.discount)}` : null,
     `Total: ${money(r.total)}`,
   ].filter(Boolean).join('\n');
 
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <Card>
-        <CardHead title="Size and rate" meta="Panaflex, banners, stickers, vinyl: anything priced by area" />
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Select id="a-product" className="sm:col-span-2" label="Product (for the order)" options={products.map((p) => [p.slug, p.name])} value={f.product} onChange={(e) => set({ product: e.target.value })} />
-          <NumField id="a-w" label="Width" value={f.width} onChange={(v) => set({ width: v })} />
-          <NumField id="a-h" label="Height" value={f.height} onChange={(v) => set({ height: v })} />
-          <div className="sm:col-span-2">
-            <p className="mb-2 text-sm font-medium">Measured in</p>
-            <Segmented label="Unit" value={f.unit} onChange={(v) => set({ unit: v })} options={[['ft', 'Feet'], ['in', 'Inches'], ['m', 'Metres'], ['cm', 'Centimetres']]} />
+      <div className="space-y-6">
+        <Card>
+          <CardHead title="This job" meta="Sizes in feet. Add a row for each different size." />
+          <p className="mt-3 text-sm text-fg-2">
+            Rates: cost {money(Number(rates.costRate) || 0)}, selling {money(Number(rates.sellRate) || 0)} per sq ft.{' '}
+            {can('owner', 'manager') && <Link to="/rates" className="font-medium text-fg underline-offset-2 hover:underline">Change in Rates</Link>}
+          </p>
+          <div className="mt-5 space-y-3">
+            {sizes.map((s, i) => {
+              const line = r.lines[i];
+              return (
+                <div key={s.id} className="animate-rise rounded-2xl bg-raised/50 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">Size {i + 1}</p>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-fg-2 tabular-nums">{line.sqft.toFixed(1)} sq ft · {money(line.amount)}</span>
+                      <button type="button" onClick={() => removeSize(s.id)} aria-label={`Remove size ${i + 1}`}
+                        className="grid size-7 place-items-center rounded-full text-fg-3 transition-[background-color,color,transform] duration-150 hover:bg-raised hover:text-neg active:scale-[0.92]">
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <NumField id={`f-w-${s.id}`} label="Width (ft)" value={s.width} onChange={(v) => setSize(s.id, { width: v })} />
+                    <NumField id={`f-h-${s.id}`} label="Height (ft)" value={s.height} onChange={(v) => setSize(s.id, { height: v })} />
+                    <NumField id={`f-p-${s.id}`} label="Pieces" step="1" value={s.pieces} onChange={(v) => setSize(s.id, { pieces: v })} />
+                  </div>
+                </div>
+              );
+            })}
+            <Button icon={Plus} onClick={addSize}>Add another size</Button>
           </div>
-          <NumField id="a-pcs" label="Pieces" step="1" value={f.pieces} onChange={(v) => set({ pieces: v })} />
-          <NumField id="a-rate" label="Rate per sq ft" value={f.rate} onChange={(v) => set({ rate: v })} />
-          <NumField id="a-min" label="Minimum sq ft per piece" hint="0 for none" value={f.minSqft} onChange={(v) => set({ minSqft: v })} />
-          <NumField id="a-extra" label="Extra charges" hint="frame, fitting, delivery" value={f.extra} onChange={(v) => set({ extra: v })} />
-          <NumField id="a-eye" label="Eyelets per piece" step="1" value={f.eyeletsPerPiece} onChange={(v) => set({ eyeletsPerPiece: v })} />
-          <NumField id="a-eyep" label="Price per eyelet" value={f.eyeletPrice} onChange={(v) => set({ eyeletPrice: v })} />
-        </div>
-      </Card>
-      <ResultCard title="Area price" total={r.total} sub={`${r.sqft.toFixed(1)} sq ft · ${money(r.perPiece)} per piece`}
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <div>
+              <NumField id="f-sell" label="Selling rate per sq ft" hint={rateChanged ? 'changed for this job' : 'usual rate'} value={sellRate} onChange={(v) => set({ sellRate: v })} />
+              {rateChanged && (
+                <button type="button" onClick={() => set({ sellRate: '' })} className="mt-1.5 text-xs text-fg-2 underline-offset-2 hover:text-fg hover:underline">
+                  Back to usual rate ({money(Number(rates.sellRate) || 0)})
+                </button>
+              )}
+            </div>
+            <NumField id="f-disc" label="Discount (Rs)" hint="e.g. 50 or 100 off" value={f.discount} onChange={(v) => set({ discount: v })} />
+          </div>
+        </Card>
+      </div>
+      <ResultCard title="Customer pays" total={r.total} sub={`${r.sqft.toFixed(1)} sq ft at ${money(Number(sellRate) || 0)} per sq ft`}
         actions={<>
-          <Button variant="primary" icon={ArrowRight} disabled={!billedSqft}
-            onClick={() => navigate(startOrderUrl({ product: f.product, qty: billedSqft, price: unitPrice, note: `${num(Number(f.pieces) || 0)} × ${f.width} × ${f.height} ${f.unit}. Quoted ${money(r.total)}.` }))}>
+          <Button variant="primary" icon={ArrowRight} disabled={!sqftRounded}
+            onClick={() => navigate(startOrderUrl({ product: 'general-printing', qty: r.pieces, price: r.pieces ? Math.round(r.total / r.pieces) : 0, note: `Flex: ${filled.map(sizeText).join(', ')} (${r.sqft.toFixed(1)} sq ft) at ${money(Number(sellRate) || 0)}/sq ft${r.discount ? `, discount ${money(r.discount)}` : ''}. Total ${money(r.total)}.` }))}>
             Start order
           </Button>
           <Button icon={ClipboardCopy} onClick={() => copyText(text)}>Copy for WhatsApp</Button>
         </>}>
-        <Leader label={<span className="text-fg-2">Each piece</span>} value={`${r.wFt.toFixed(2)} × ${r.hFt.toFixed(2)} ft = ${r.sqftEach.toFixed(2)} sq ft`} />
-        {r.billedEach > r.sqftEach && <Leader label={<span className="text-fg-2">Billed per piece (minimum)</span>} value={`${r.billedEach.toFixed(2)} sq ft`} />}
-        <Leader label={<span className="text-fg-2">Total area</span>} value={`${r.sqft.toFixed(2)} sq ft`} />
-        <Leader label={<span className="text-fg-2">Printing</span>} value={money(r.printing)} />
-        {r.eyelets > 0 && <Leader label={<span className="text-fg-2">Eyelets</span>} value={money(r.eyelets)} />}
-        {r.extra > 0 && <Leader label={<span className="text-fg-2">Extra</span>} value={money(r.extra)} />}
-        <Leader label="Total" value={money(r.total)} className="font-medium" />
+        {filled.map((l, i) => (
+          <Leader key={i} label={<span className="text-fg-2">{sizeText(l)}</span>} value={`${l.sqft.toFixed(2)} sq ft`} />
+        ))}
+        <Leader label={filled.length > 1 ? 'Total area' : <span className="text-fg-2">Area</span>} value={`${r.sqft.toFixed(2)} sq ft · ${num(r.pieces)} pcs`} className={filled.length > 1 ? 'font-medium' : ''} />
+        <Leader label={<span className="text-fg-2">Price at {money(Number(sellRate) || 0)}/sq ft</span>} value={money(r.amount)} />
+        <Leader label={<span className="text-fg-2">Discount</span>} value={r.discount ? `−${money(r.discount)}` : money(0)} />
+        <Leader label="Customer pays" value={money(r.total)} className="font-medium" />
+        <div className="my-3 border-t border-dashed border-line-strong" />
+        <Leader label={<span className="text-fg-2">Our cost at {money(Number(rates.costRate) || 0)}/sq ft</span>} value={money(r.cost)} />
+        <Leader label="Profit" value={`${money(r.profit)} · ${r.marginPct.toFixed(0)}%`} className="font-medium" valueClassName={r.profit >= 0 ? 'text-pos' : 'text-neg'} />
       </ResultCard>
     </div>
   );
@@ -364,7 +462,7 @@ const TOOLS = [
   ['quote', 'Job quote', Calculator],
   ['wedding', 'Wedding card', Heart],
   ['sheet', 'Sheet layout', Grid3x3],
-  ['area', 'Flex and area', Ruler],
+  ['area', 'Flex', Ruler],
 ];
 
 export default function Calculators() {
@@ -381,7 +479,7 @@ export default function Calculators() {
         {tool === 'quote' && <QuoteTool seed={quoteSeed} />}
         {tool === 'wedding' && <WeddingCardTool />}
         {tool === 'sheet' && <SheetTool onSendToQuote={(seed) => { setQuoteSeed(seed); setTool('quote'); toast('Paper and printing cost sent to the quote'); }} />}
-        {tool === 'area' && <AreaTool />}
+        {tool === 'area' && <FlexTool />}
       </div>
     </>
   );

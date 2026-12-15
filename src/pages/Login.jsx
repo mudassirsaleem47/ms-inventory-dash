@@ -41,13 +41,13 @@ export default function Login() {
   };
 
   return (
-    <AuthLayout title="Sign in to MS Printer" subtitle="Use the email and password the shop owner gave you">
+    <AuthLayout title="Sign in to MS Printers" subtitle="Use the email and password the shop owner gave you">
       <Notice>{notice}</Notice>
       {serverError && (
         <div role="alert" className="mb-4 animate-rise rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{serverError}</div>
       )}
       <form onSubmit={onSubmit} noValidate className="stagger">
-        <Field id="email" label="Email" type="email" placeholder="you@msprinter.pk" autoComplete="email"
+        <Field id="email" label="Email" type="email" placeholder="you@msprinters.pk" autoComplete="email"
           value={form.email} onChange={update('email')} error={errors.email} />
         <Field id="password" label="Password" type="password" placeholder="Password" autoComplete="current-password"
           value={form.password} onChange={update('password')} error={errors.password}

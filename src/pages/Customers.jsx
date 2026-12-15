@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Phone, UserPlus } from 'lucide-react';
+import { Phone, Trash2, UserPlus } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
 import { Avatar, Button, Card, Drawer, EmptyRow, ICON, PageHeader, Pagination, SearchInput, Segmented, TD, TR, Table, Th } from '../components/ui.jsx';
 import { ErrorState, Input, Loading, OrderStatus, Select, Textarea } from '../components/forms.jsx';
@@ -9,6 +9,8 @@ import { CUSTOMER_LABEL, CUSTOMER_TYPES } from '../lib/shop.js';
 import { fmtDate, money } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import { play } from '../lib/sound.js';
+import { confirm } from '../lib/confirm.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 const PAGE = 15;
 const empty = { name: '', phone: '', whatsapp: '', type: 'individual', organization: '', city: '', address: '', notes: '' };
@@ -57,12 +59,33 @@ function CustomerForm({ initial, onSaved, onCancel }) {
   );
 }
 
-function CustomerDetail({ id, onEdit }) {
+function CustomerDetail({ id, onEdit, onDeleted }) {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const [busy, setBusy] = useState(false);
   const { data, error, loading, reload } = useApi(`/customers/${id}`);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const { customer: c, orders, summary } = data;
+
+  // Only customers without orders can go: their orders and payments keep the accounts right
+  const remove = async () => {
+    const ok = await confirm({
+      title: `Delete ${c.name}?`,
+      message: 'This customer will be removed from your list. This cannot be undone.',
+      confirmLabel: 'Delete customer',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(`/customers/${c._id}`, { method: 'DELETE' });
+      toast(`${c.name} deleted`);
+      onDeleted();
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+      setBusy(false);
+    }
+  };
   return (
     <>
       <div className="flex items-center gap-3">
@@ -85,9 +108,15 @@ function CustomerDetail({ id, onEdit }) {
       </div>
       {c.address && <p className="mt-4 text-sm text-fg-2">{c.address}</p>}
       {c.notes && <p className="mt-2 text-sm whitespace-pre-line text-fg-2">{c.notes}</p>}
-      <div className="mt-5 flex gap-2">
+      <div className="mt-5 flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={onEdit}>Edit details</Button>
+        {can('owner', 'manager') && (
+          <Button size="sm" variant="danger" icon={Trash2} onClick={remove} disabled={busy || orders.length > 0}>Delete customer</Button>
+        )}
       </div>
+      {can('owner', 'manager') && orders.length > 0 && (
+        <p className="mt-2 text-xs text-fg-3">A customer with orders cannot be deleted. Delete their orders first.</p>
+      )}
       <h3 className="mt-8 mb-3 text-sm font-medium">Orders</h3>
       {orders.length === 0 ? <p className="text-sm text-fg-2">No orders yet</p> : (
         <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-raised/60">
@@ -167,7 +196,7 @@ export default function Customers() {
 
       <Drawer open={!!panel} onClose={close}
         title={panel?.mode === 'new' ? 'New customer' : panel?.mode === 'edit' ? 'Edit customer' : 'Customer'}>
-        {panel?.mode === 'view' && <CustomerDetail key={panel.id} id={panel.id} onEdit={async () => {
+        {panel?.mode === 'view' && <CustomerDetail key={panel.id} id={panel.id} onDeleted={() => { close(); list.reload(); }} onEdit={async () => {
           const d = await api(`/customers/${panel.id}`);
           setPanel({ mode: 'edit', customer: d.customer });
         }} />}

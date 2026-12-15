@@ -8,7 +8,8 @@ import { moveStock } from './services/stock.js';
 import { buildItems, syncPaid } from './services/orders.js';
 import { DEMO_CUSTOMERS, INVENTORY, PRODUCT_TYPES } from './seed-data.js';
 
-export async function seedDatabase({ demo = false } = {}) {
+// Sample stock (card designs, mugs, shirts…) is only added with demo: the real shop enters its own.
+export async function seedDatabase({ demo = false, sampleStock = demo } = {}) {
   const report = { productTypes: 0, inventory: 0, owner: 'exists', customers: 0, orders: 0 };
 
   for (const t of PRODUCT_TYPES) {
@@ -28,7 +29,7 @@ export async function seedDatabase({ demo = false } = {}) {
     report.owner = `created ${email}`;
   }
 
-  for (const { quantity, ...it } of INVENTORY) {
+  for (const { quantity, ...it } of sampleStock ? INVENTORY : []) {
     if (await InventoryItem.exists({ code: it.code })) continue;
     const created = await InventoryItem.create({ ...it, quantity: 0 });
     if (quantity > 0) await moveStock(created._id, quantity, { type: 'in', reason: 'Opening stock', unitCost: it.costPrice, by: owner._id });

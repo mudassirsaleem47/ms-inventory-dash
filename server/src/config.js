@@ -17,5 +17,5 @@ export const config = {
   // Frontend origins allowed to call the API (comma separated)
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:5173').split(',').map((s) => s.trim()),
   currency: process.env.CURRENCY || 'PKR',
-  businessName: process.env.BUSINESS_NAME || 'MS Printer',
+  businessName: process.env.BUSINESS_NAME || 'MS Printers',
 };

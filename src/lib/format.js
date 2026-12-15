@@ -60,3 +60,6 @@ export function receiptText(title, lines) {
   });
   return [title, '', ...body, ''].join('\n');
 }
+
+/** "2026-12" → "December 2026" */
+export const monthName = (m) => (m ? new Date(`${m}-01T00:00:00`).toLocaleString('en', { month: 'long', year: 'numeric' }) : '');

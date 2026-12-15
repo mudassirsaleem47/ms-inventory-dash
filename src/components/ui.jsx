@@ -62,7 +62,8 @@ export const ICON = { className: 'size-4 shrink-0', strokeWidth: 1.5 };
 
 // ---------- Surfaces ----------
 // Borderless surface: separated from the page by a tone step (and a whisper of shadow in light mode)
-export const SURFACE = 'rounded-3xl bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04),0_0_0_1px_rgba(0,0,0,0.02)] dark:shadow-none';
+// Golden Gate surfaces: one fixed corner radius, a darkened edge and a brighter top highlight for depth
+export const SURFACE = 'glass-edge rounded-3xl bg-surface';
 
 export function Card({ className = '', flush = false, children }) {
   return <section className={`min-w-0 ${SURFACE} ${flush ? '' : 'p-6'} ${className}`}>{children}</section>;
@@ -129,6 +130,7 @@ const BTN = {
   ghost: 'text-fg-2 hover:bg-raised hover:text-fg',
   danger: 'bg-surface text-neg shadow-[0_1px_2px_rgba(0,0,0,0.06)] hover:bg-raised dark:bg-raised dark:shadow-none',
   soft: 'bg-raised text-fg hover:bg-line-strong',
+  destructive: 'bg-neg font-medium text-white hover:brightness-110',
 };
 const BTN_SIZE = { md: 'h-9 px-4 text-sm', sm: 'h-8 px-3.5 text-xs', icon: 'size-8' };
 
@@ -394,8 +396,8 @@ export function Drawer({ open, onClose, title, meta, children, footer }) {
 // ---------- Charts ----------
 // Recharts draws SVG attributes, which cannot read CSS variables, so chart colors follow the theme here.
 export const chartColors = (dark) => (dark
-  ? { accent: '#5bbf91', neutral: '#85858b', bar: '#2e2e31', grid: 'rgba(237,237,237,0.06)', surface: '#1a1a1c', steps: ['#5bbf91', '#6e6e73', '#4e4e53', '#38383c'] }
-  : { accent: '#2f7d5b', neutral: '#a3a3a3', bar: '#e4e4e7', grid: 'rgba(23,23,23,0.06)', surface: '#ffffff', steps: ['#2f7d5b', '#a3a3a3', '#c7c7cc', '#e4e4e7'] });
+  ? { accent: '#ff4a50', neutral: '#85858b', bar: '#2e2e31', grid: 'rgba(237,237,237,0.06)', surface: '#1a1a1c', steps: ['#ff4a50', '#ffad33', '#6e6e73', '#38383c'] }
+  : { accent: '#d61f26', neutral: '#a3a3a3', bar: '#e4e4e7', grid: 'rgba(23,23,23,0.06)', surface: '#ffffff', steps: ['#d61f26', '#fe9903', '#c7c7cc', '#e4e4e7'] });
 
 export const tick = (fill) => ({ fill, fontSize: 11, fontFamily: 'Geist Mono, ui-monospace, monospace' });
 

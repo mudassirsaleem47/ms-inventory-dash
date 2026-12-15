@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, ChevronDown, LogOut, Menu, Moon, Search, Settings, Sun, User, X } from 'lucide-react';
+import { Bell, ChevronDown, Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { Logo } from './AuthLayout.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import Toaster from './Toaster.jsx';
+import ConfirmDialog from './ConfirmDialog.jsx';
 import { project, rubberband } from '../lib/spring.js';
 import { useDrag } from '../lib/useDrag.js';
 import { Avatar, ICON, Kbd } from './ui.jsx';
@@ -61,32 +62,32 @@ function Sidebar({ open, onClose }) {
     <>
       <div ref={scrim} onClick={onClose}
         className={`fixed inset-0 z-30 bg-black/40 transition-opacity duration-300 lg:hidden ${open ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
-      <aside ref={aside} style={{ touchAction: 'pan-y' }} className={`sidebar-tint fixed inset-y-0 left-0 z-40 flex w-64 flex-col rounded-r-3xl px-4 py-5 transition-transform duration-300 ease-out lg:sticky lg:top-3 lg:m-3 lg:h-[calc(100vh-24px)] lg:rounded-3xl lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="flex h-9 items-center justify-between px-3">
-          <Link to="/dashboard" aria-label="MS Printer overview"><Logo /></Link>
-          <button onClick={onClose} className="grid size-8 place-items-center rounded-xl text-fg-3 transition-colors duration-150 hover:bg-raised hover:text-fg lg:hidden" aria-label="Close menu">
+      <aside ref={aside} style={{ touchAction: 'pan-y' }} className={`material-sidebar fixed inset-y-0 left-0 z-40 flex w-64 flex-col px-3 py-4 transition-transform duration-300 ease-out lg:sticky lg:top-0 lg:h-screen lg:w-auto lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <Link to="/dashboard" aria-label="MS Printers overview" className="min-w-0"><Logo className="h-10 lg:h-12" /></Link>
+          <button onClick={onClose} className="grid size-8 place-items-center rounded-[10px] text-fg-3 transition-colors duration-150 hover:bg-raised hover:text-fg lg:hidden" aria-label="Close menu">
             <X {...ICON} />
           </button>
         </div>
         <nav className="no-scrollbar relative flex-1 overflow-y-auto" onMouseLeave={() => setHover(null)}>
           {pill && (
             <div aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 rounded-full bg-surface transition-[transform,height] duration-200 ease-in-out"
+              className="pointer-events-none absolute inset-x-0 top-0 rounded-[10px] bg-fg/[0.07] transition-[transform,height] duration-200 ease-in-out dark:bg-fg/[0.09]"
               style={{ transform: `translateY(${pill.top}px)`, height: pill.height }} />
           )}
           {navFor(user.role).map((g) => (
             <div key={g.section}>
-              <p className="px-3 pt-6 pb-2 text-xs text-fg-3">{g.section}</p>
+              <p className="px-3 pt-5 pb-1.5 text-[11px] font-semibold text-fg-3">{g.section}</p>
               <div className="space-y-0.5">
                 {g.items.map(({ to, icon: Icon, label, count, countLabel }) => (
                   <NavLink key={to} to={to} end ref={(el) => { items.current[to] = el; }}
                     onMouseEnter={() => canHover && setHover(to)} onFocus={() => setHover(to)} onBlur={() => setHover(null)}
-                    className={({ isActive }) => `relative flex h-9 items-center gap-2.5 rounded-full px-3 text-sm transition-[color,transform] duration-150 active:scale-[0.97] ${
+                    className={({ isActive }) => `relative flex h-8 items-center gap-2.5 rounded-[10px] px-3 text-sm transition-[color,transform] duration-150 active:scale-[0.97] ${
                       isActive ? 'font-medium text-fg' : 'text-fg-2 hover:text-fg'
                     }`}>
                     {({ isActive }) => (
                       <>
-                        <Icon {...ICON} className={`size-4 shrink-0 transition-colors duration-150 ${isActive ? 'text-fg' : 'text-fg-3'}`} />
+                        <Icon {...ICON} className="size-4 shrink-0 text-accent" />
                         {label}
                         {count > 0 && <span className="ml-auto font-mono text-xs text-fg-3" title={countLabel}>{count}</span>}
                       </>
@@ -112,7 +113,7 @@ function UserMenu({ user, onLogout }) {
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, []);
-  const item = 'flex h-9 w-full items-center gap-2.5 rounded-2xl px-3 text-sm transition-colors duration-150';
+  const item = 'flex h-8 w-full items-center rounded-[10px] px-3 text-sm transition-colors duration-150';
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} data-sound={open ? 'close' : 'open'}
@@ -122,15 +123,15 @@ function UserMenu({ user, onLogout }) {
         <ChevronDown {...ICON} className={`hidden size-4 text-fg-3 transition-transform duration-200 md:block ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-20 mt-2 w-60 origin-top-right animate-menu rounded-3xl bg-surface p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.12)] ring-1 ring-line">
+        <div className="glass-edge material-thick absolute top-full right-0 z-20 mt-2 w-60 origin-top-right animate-menu rounded-[18px] p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
           <div className="px-2.5 pt-2 pb-3">
             <p className="text-sm font-medium">{user.name}</p>
             <p className="truncate font-mono text-xs text-fg-3">{user.email}</p>
           </div>
           <div className="border-t border-line pt-1">
-            <Link to="/settings" onClick={() => setOpen(false)} className={`${item} text-fg-2 hover:bg-raised hover:text-fg`}><User {...ICON} />Profile</Link>
-            <Link to="/settings" onClick={() => setOpen(false)} className={`${item} text-fg-2 hover:bg-raised hover:text-fg`}><Settings {...ICON} />Settings</Link>
-            <button onClick={onLogout} className={`${item} text-neg hover:bg-raised`}><LogOut {...ICON} />Sign out</button>
+            <Link to="/settings" onClick={() => setOpen(false)} className={`${item} text-fg-2 hover:bg-raised hover:text-fg`}>Profile</Link>
+            <Link to="/settings" onClick={() => setOpen(false)} className={`${item} text-fg-2 hover:bg-raised hover:text-fg`}>Settings</Link>
+            <button onClick={onLogout} className={`${item} text-neg hover:bg-raised`}>Sign out</button>
           </div>
         </div>
       )}
@@ -166,12 +167,14 @@ export default function AppLayout() {
   };
 
   return (
-    <div className="lg:grid lg:grid-cols-[17.5rem_1fr]">
+    <div className="lg:grid lg:grid-cols-[16rem_1fr]">
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} />
 
       <div className="min-w-0">
-        {/* Translucent top bar: content scrolling under it is blurred, no border or shadow */}
-        <header className="material-bar sticky top-0 z-20 flex h-16 items-center gap-3 bg-bg/70 px-4 backdrop-blur-xl backdrop-saturate-150 sm:px-6 lg:px-8">
+        {/* Top bar with an iOS-style progressive blur: strongest at the top edge, fading out
+            below the bar, so content scrolls under it without a hard line */}
+        <header className="material-bar sticky top-0 z-20 flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="progressive-blur" aria-hidden><i /><i /><i /><i /><i /><i /></div>
           <button onClick={() => setMenuOpen(true)} data-sound="open" className="grid size-9 place-items-center rounded-full text-fg-2 transition-[background-color,color,transform] duration-150 hover:bg-surface hover:text-fg active:scale-[0.94] dark:hover:bg-raised lg:hidden" aria-label="Open menu">
             <Menu {...ICON} />
           </button>
@@ -205,6 +208,7 @@ export default function AppLayout() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <Toaster />
+      <ConfirmDialog />
     </div>
   );
 }

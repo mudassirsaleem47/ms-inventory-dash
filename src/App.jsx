@@ -16,8 +16,9 @@ import Reports from './pages/Reports.jsx';
 import Settings from './pages/Settings.jsx';
 import Help from './pages/Help.jsx';
 import Calculators from './pages/Calculators.jsx';
+import Rates from './pages/Rates.jsx';
 
-const Splash = () => <div className="grid min-h-screen place-items-center"><Loading label="Opening MS Printer" /></div>;
+const Splash = () => <div className="grid min-h-screen place-items-center"><Loading label="Opening MS Printers" /></div>;
 
 // Only signed-in users; `roles` limits a page to some roles
 function Protected({ children, roles }) {
@@ -43,6 +44,7 @@ export default function App() {
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/new" element={<NewOrder />} />
         <Route path="/calculators" element={<Calculators />} />
+        <Route path="/rates" element={<Protected roles={['owner', 'manager']}><Rates /></Protected>} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/inventory" element={<Inventory />} />
         <Route path="/products" element={<ProductTypes />} />

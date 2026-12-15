@@ -25,7 +25,7 @@ async function api(method, path, body, token = ownerToken) {
 before(async () => {
   mongo = await MongoMemoryServer.create();
   await connectDB(mongo.getUri('ms-printer-test'));
-  await seedDatabase();
+  await seedDatabase({ sampleStock: true });
   server = createApp().listen(0);
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
@@ -221,4 +221,89 @@ test('owner builds a new product with its own order form', async () => {
   // a second product with the same name gets its own slug
   const again = await api('POST', '/product-types', { name: 'Panaflex Banner' });
   assert.equal(again.body.productType.slug, 'panaflex-banner-2');
+});
+
+test('owner can delete an order: stock goes back and its payments are removed', async () => {
+  const mugType = (await api('GET', '/product-types/mug')).body.productType;
+  const r = await api('POST', '/orders', {
+    newCustomer: { name: 'Wrong Entry' },
+    items: [{ productType: mugType._id, inventoryCode: 'MUG-WHT', quantity: 5, specs: { printArea: 'One side' } }],
+    advance: { amount: 500, method: 'cash' },
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const id = r.body.order._id;
+  const before = (await api('GET', '/inventory/MUG-WHT')).body.item.quantity;
+  await api('POST', `/orders/${id}/status`, { status: 'printing' });
+  assert.equal((await api('GET', '/inventory/MUG-WHT')).body.item.quantity, before - 5);
+
+  assert.equal((await api('DELETE', `/orders/${id}`, null, staffToken)).status, 403);
+
+  const del = await api('DELETE', `/orders/${id}`);
+  assert.equal(del.status, 200, JSON.stringify(del.body));
+  assert.equal(del.body.paymentsRemoved, 1);
+  assert.equal(del.body.stockReturned, true);
+  assert.equal((await api('GET', `/orders/${id}`)).status, 404);
+  assert.equal((await api('GET', '/inventory/MUG-WHT')).body.item.quantity, before);
+  const payments = (await api('GET', '/payments?limit=200')).body.payments || [];
+  assert.ok(!payments.some((p) => String(p.order?._id || p.order) === id));
+  assert.equal((await api('DELETE', `/orders/${id}`)).status, 404);
+});
+
+test('rates: flex rates, card books and their monthly rate lists', async () => {
+  assert.equal((await api('GET', '/rates', null, staffToken)).status, 200);
+  assert.equal((await api('PUT', '/rates', { flex: { costRate: 25 } }, staffToken)).status, 403);
+  const flex = await api('PUT', '/rates', { flex: { costRate: 25, sellRate: 45 } });
+  assert.deepEqual(flex.body.flex, { costRate: 25, sellRate: 45 });
+
+  const book = (await api('POST', '/rates/books', { name: 'Nadeem Shafiq', extraInnerPerPc: 5 })).body.book;
+  assert.equal((await api('POST', '/rates/books', { name: 'nadeem shafiq' })).status, 409);
+  const other = (await api('POST', '/rates/books', { name: 'Royal Cards' })).body.book;
+
+  const nov = await api('POST', `/rates/books/${book._id}/lists`, { month: '2026-11', rows: [
+    { code: '1042', ratePer100: 4500, innersIncluded: 2, extraInnerPerPc: 6 }, { code: 'a-7', ratePer100: 3000 }, { code: '1042', ratePer100: 4600, innersIncluded: 2, extraInnerPerPc: 6 },
+  ] });
+  assert.equal(nov.status, 201, JSON.stringify(nov.body));
+  assert.equal(nov.body.list.count, 2); // repeated number: the last row wins
+  const novRow = (await api('GET', `/rates/lists/${nov.body.list._id}`)).body.list.rows.find((r) => r.code === '1042');
+  assert.deepEqual([novRow.ratePer100, novRow.innersIncluded, novRow.extraInnerPerPc], [4600, 2, 6]);
+  assert.equal((await api('POST', `/rates/books/${book._id}/lists`, { month: '2026-11', rows: [{ code: '1', ratePer100: 1 }] })).status, 409);
+
+  // a newer month becomes current; the old list is kept
+  const dec = await api('POST', `/rates/books/${book._id}/lists`, { month: '2026-12', rows: [{ code: '1042', ratePer100: 5000 }] });
+  assert.equal(dec.body.isCurrent, true);
+  let cur = (await api('GET', `/rates/books/${book._id}/current`, null, staffToken)).body.list;
+  assert.equal(cur.month, '2026-12');
+  assert.equal(cur.rows[0].ratePer100, 5000);
+  // an older month added later does not take over
+  const oct = await api('POST', `/rates/books/${book._id}/lists`, { month: '2026-10', rows: [{ code: '1042', ratePer100: 4000 }] });
+  assert.equal(oct.body.isCurrent, false);
+
+  // update the current list: merge adds and changes, replace swaps everything
+  const merge = await api('PUT', `/rates/lists/${cur._id}/rows`, { rows: [{ code: '1042', ratePer100: 5100 }, { code: '2001', ratePer100: 6000, innersIncluded: 1, extraInnerPerPc: 5.5 }] });
+  assert.deepEqual(merge.body, { added: 1, changed: 1, total: 2 });
+  assert.equal((await api('PUT', `/rates/lists/${cur._id}/rows`, { rows: [{ code: '3001', ratePer100: 7000 }], mode: 'replace' })).body.total, 1);
+  assert.equal((await api('POST', `/rates/lists/${cur._id}/rows`, { code: '3002', ratePer100: 7500 })).body.total, 2);
+  assert.equal((await api('DELETE', `/rates/lists/${cur._id}/rows/3002`)).body.total, 1);
+
+  const overview = (await api('GET', '/rates')).body.rates;
+  const b = overview.books.find((x) => x._id === book._id);
+  assert.deepEqual(b.lists.map((l) => l.month), ['2026-12', '2026-11', '2026-10']);
+  assert.equal(b.current.count, 1);
+  assert.equal(overview.books.find((x) => x._id === other._id).current, null);
+
+  const del = await api('DELETE', `/rates/books/${book._id}`);
+  assert.equal(del.body.listsRemoved, 3);
+  assert.equal((await api('GET', `/rates/books/${book._id}/current`)).status, 404);
+});
+
+test('customers: only owner or manager can delete, and only without orders or payments', async () => {
+  const c = (await api('POST', '/customers', { name: 'Delete Me', phone: '0300-0000000' })).body.customer;
+  assert.equal((await api('DELETE', `/customers/${c._id}`, null, staffToken)).status, 403);
+  assert.equal((await api('DELETE', `/customers/${c._id}`)).status, 200);
+  assert.equal((await api('GET', `/customers/${c._id}`)).status, 404);
+
+  const orders = (await api('GET', '/orders')).body.orders;
+  const withOrder = orders.find((o) => o.customer)?.customer;
+  const id = withOrder?._id || withOrder;
+  if (id) assert.equal((await api('DELETE', `/customers/${id}`)).status, 409);
 });

@@ -31,7 +31,7 @@ export default function Help() {
 
   return (
     <>
-      <PageHeader title="Help" meta="How to do the everyday work in MS Printer" />
+      <PageHeader title="Help" meta="How to do the everyday work in MS Printers" />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Card flush className="xl:col-span-2">
           <div className="p-6 pb-4"><SearchInput value={q} onChange={setQ} placeholder="Search questions" /></div>

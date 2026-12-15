@@ -27,7 +27,7 @@ API on port 4000. Sign in with the owner account from `server/.env`
 | `npm run dev:memory` | web app + API on a temporary database with demo orders (wiped when it stops) |
 | `npm run dev:web` / `npm run dev:api` | only one of them |
 | `npm test` | API tests |
-| `npm run seed` | add product types, starting stock and the owner account to the database |
+| `npm run seed` | add product types and the owner account to the database (`-- --demo` also adds sample stock and orders) |
 | `npm run build` | production build of the web app |
 
 ## Deploy on Vercel

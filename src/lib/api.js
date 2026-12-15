@@ -1,4 +1,4 @@
-// Talks to the MS Printer API. Adds the sign-in token, turns errors into ApiError with the
+// Talks to the MS Printers API. Adds the sign-in token, turns errors into ApiError with the
 // server's message and field details, and signs the user out when the session expires.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -41,7 +41,7 @@ export async function api(path, { method = 'GET', body, query } = {}) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(0, 'Cannot reach the MS Printer server. Check that it is running and your internet is on.');
+    throw new ApiError(0, 'Cannot reach the MS Printers server. Check that it is running and your internet is on.');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

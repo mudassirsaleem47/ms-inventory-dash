@@ -1,7 +1,9 @@
+import { confirm } from '../lib/confirm.js';
 // One order in the side panel: its custom details, totals, the next steps in the status
 // flow, payments and history.
 import { useState } from 'react';
-import { Download, Phone } from 'lucide-react';
+import { Download, Phone, Trash2 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.jsx';
 import Leader from './Leader.jsx';
 import { Avatar, Button, Drawer, ICON } from './ui.jsx';
 import { ErrorState, Input, Loading, OrderStatus, Select } from './forms.jsx';
@@ -57,6 +59,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [pay, setPay] = useState({ amount: '', method: 'cash' });
   const [payError, setPayError] = useState('');
+  const { can } = useAuth();
 
   const order = data?.order;
   const payments = data?.payments || [];
@@ -68,6 +71,30 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
       toast(`${order.orderNo} moved to ${STATUS[status].label}`);
       await reload();
       onChanged?.();
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    const ok = await confirm({
+      title: `Delete order ${order.orderNo}?`,
+      message: `The order for ${order.customer?.name || 'this customer'} will be removed. This cannot be undone.`,
+      details: [
+        payments.length && `Its ${payments.length} payment${payments.length > 1 ? 's' : ''} (${money(order.paid)}) will also be removed from collections and reports.`,
+        order.stockDeducted && 'The stock it used will go back into inventory.',
+      ],
+      confirmLabel: 'Delete order',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(`/orders/${order._id}`, { method: 'DELETE' });
+      toast(`Order ${order.orderNo} deleted`);
+      onChanged?.();
+      onClose();
     } catch (err) {
       toast(err.message, { tone: 'error' });
     } finally {
@@ -102,7 +129,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
       ...order.items.map((it) => [`${it.productName}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${it.quantity}`, money(it.total)]),
       null, ['Total', money(order.total)], ['Paid', money(order.paid)], ['Balance', money(order.balance)],
     ];
-    download(`${order.orderNo}.txt`, receiptText(`MS Printer · Order ${order.orderNo}`, lines), 'text/plain;charset=utf-8');
+    download(`${order.orderNo}.txt`, receiptText(`MS Printers · Order ${order.orderNo}`, lines), 'text/plain;charset=utf-8');
     toast(`Slip for ${order.orderNo} saved`);
   };
 
@@ -112,7 +139,10 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
 
   return (
     <Drawer open={!!orderId} onClose={onClose} title={order ? `Order ${order.orderNo}` : 'Order'}
-      footer={order && <><Button variant="ghost" onClick={onClose}>Close</Button><Button icon={Download} onClick={slip}>Order slip</Button></>}>
+      footer={order && <>
+        {can('owner') && <Button variant="danger" icon={Trash2} disabled={busy} onClick={remove} className="mr-auto">Delete</Button>}
+        <Button variant="ghost" onClick={onClose}>Close</Button><Button icon={Download} onClick={slip}>Order slip</Button>
+      </>}>
       {loading && !order && <Loading />}
       {error && <ErrorState error={error} onRetry={reload} />}
       {order && (

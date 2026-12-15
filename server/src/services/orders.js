@@ -69,11 +69,20 @@ async function deductStock(order, userId) {
   }
 }
 
-async function returnStock(order, userId) {
+async function returnStock(order, userId, why = 'cancelled') {
   for (const it of order.items) {
     if (!it.inventoryItem) continue;
-    await moveStock(it.inventoryItem, it.quantity, { type: 'in', reason: `Order ${order.orderNo} cancelled`, order: order._id, by: userId });
+    await moveStock(it.inventoryItem, it.quantity, { type: 'in', reason: `Order ${order.orderNo} ${why}`, order: order._id, by: userId });
   }
+}
+
+// Delete an order for good: stock it took goes back, and its payments are removed so they
+// no longer count in collections and reports. The stock ledger keeps its history.
+export async function deleteOrder(order, userId) {
+  if (order.stockDeducted) await returnStock(order, userId, 'deleted');
+  const { deletedCount } = await Payment.deleteMany({ order: order._id });
+  await order.deleteOne();
+  return { paymentsRemoved: deletedCount, stockReturned: !!order.stockDeducted };
 }
 
 export async function changeStatus(order, to, userId, note) {

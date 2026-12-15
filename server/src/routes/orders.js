@@ -4,7 +4,8 @@ import { Order, ORDER_STATUSES, nextOrderNo } from '../models/Order.js';
 import { Customer } from '../models/Customer.js';
 import { Payment, PAYMENT_KINDS, PAYMENT_METHODS } from '../models/Finance.js';
 import { HttpError, escapeRegex, isId, notFound, paging, parse } from '../lib/http.js';
-import { buildItems, changeStatus, syncPaid } from '../services/orders.js';
+import { requireRole } from '../middleware/auth.js';
+import { buildItems, changeStatus, deleteOrder, syncPaid } from '../services/orders.js';
 
 export const ordersRouter = Router();
 
@@ -118,6 +119,14 @@ ordersRouter.patch('/:id', async (req, res) => {
   for (const k of ['priority', 'dueDate', 'discount', 'notes']) if (k in body) order[k] = body[k];
   await order.save();
   res.json({ order: await populate(Order.findById(order._id)) });
+});
+
+// Owner only, like deleting a payment: it also removes the order's payments.
+ordersRouter.delete('/:id', requireRole('owner'), async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) throw notFound('Order');
+  const result = await deleteOrder(order, req.user._id);
+  res.json({ ok: true, orderNo: order.orderNo, ...result });
 });
 
 ordersRouter.post('/:id/status', async (req, res) => {

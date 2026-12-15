@@ -3,3 +3,6 @@ dist/
 .env
 server/.env
 .claude/settings.local.json
+
+.vercel
+.env*
