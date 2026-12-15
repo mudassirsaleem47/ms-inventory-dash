@@ -43,6 +43,21 @@ Before the first deploy:
    (`SEED_OWNER_*` and `API_PORT` are only for this computer.)
 2. MongoDB Atlas → Network Access: allow `0.0.0.0/0`, because Vercel functions have no fixed IP.
 
+## Linked files and the file helper
+
+Orders keep the full paths of their design files (`D:\Designs\card.cdr`, `\\SHOP-PC\Work\logo.ai`);
+the files stay where they are. A web page cannot open local files, so a small PowerShell helper
+runs on each shop computer and opens them in their own programs (Acrobat, CorelDRAW, Illustrator…)
+and shows the Windows file picker. It needs nothing installed besides Windows.
+
+- **Setup, once per computer:** the portal shows it when a file is clicked and the helper is not
+  running. It is a command to paste in PowerShell that runs `public/file-helper/install.ps1`:
+  the helper goes to `%LOCALAPPDATA%\MS Printers`, a shortcut in the Startup folder starts it with
+  Windows, and it starts right away. No admin rights. The same window has the command to remove it.
+- **Safety:** it listens only on `http://localhost:47321`, answers only the portal's addresses and
+  never opens programs or scripts.
+- **While developing:** `npm run file-helper` runs it from the repo without installing.
+
 ## Pages
 
 | Page | What it's for |

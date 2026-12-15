@@ -1,10 +1,11 @@
-import { confirm } from '../lib/confirm.js';
 // One order in the side panel: its custom details, totals, the next steps in the status
 // flow, payments and history.
+import { confirm } from '../lib/confirm.js';
 import { useState } from 'react';
 import { Download, Phone, Trash2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import Leader from './Leader.jsx';
+import LinkedFiles from './LinkedFiles.jsx';
 import { Avatar, Button, Drawer, ICON } from './ui.jsx';
 import { ErrorState, Input, Loading, OrderStatus, Select } from './forms.jsx';
 import { api, useApi } from '../lib/api.js';
@@ -233,6 +234,21 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
               <p className="text-sm whitespace-pre-line text-fg-2">{order.notes}</p>
             </>
           )}
+
+          <h3 className="mt-6 mb-2 text-sm font-medium">Files</h3>
+          <LinkedFiles files={order.files || []}
+            onAdd={async (paths) => {
+              const r = await api(`/orders/${order._id}/files`, { method: 'POST', body: { paths } });
+              toast(r.added === 1 ? 'File linked' : `${r.added} files linked`);
+              await reload();
+            }}
+            onRemove={async (f) => {
+              try {
+                await api(`/orders/${order._id}/files/${f._id}`, { method: 'DELETE' });
+                toast(`${f.name} unlinked`);
+                await reload();
+              } catch (err) { toast(err.message, { tone: 'error' }); }
+            }} />
 
           <h3 className="mt-6 mb-2 text-sm font-medium">History</h3>
           <ol className="space-y-2 text-sm">

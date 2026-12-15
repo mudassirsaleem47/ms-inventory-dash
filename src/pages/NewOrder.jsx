@@ -8,6 +8,8 @@ import Leader from '../components/Leader.jsx';
 import { Avatar, Button, Card, CardHead, ICON, PageHeader, Segmented } from '../components/ui.jsx';
 import { ErrorState, Input, Loading, Select, Textarea } from '../components/forms.jsx';
 import SpecField, { groupFields } from '../components/SpecField.jsx';
+import LinkedFiles from '../components/LinkedFiles.jsx';
+import { fileNameOf } from '../lib/fileHelper.js';
 import { api, useApi, useDebounced } from '../lib/api.js';
 import { CUSTOMER_TYPES, PAYMENT_METHODS } from '../lib/shop.js';
 import { money } from '../lib/format.js';
@@ -187,6 +189,7 @@ export default function NewOrder() {
     toast(`${t.name} filled in from the calculator`);
   }, [types, params]);
   const [advance, setAdvance] = useState({ amount: '', method: 'cash' });
+  const [files, setFiles] = useState([]); // design files linked by their path on this computer
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -233,6 +236,7 @@ export default function NewOrder() {
       dueDate: details.dueDate || undefined,
       discount: Number(details.discount) || 0,
       notes: details.notes || undefined,
+      ...(files.length ? { files: files.map((f) => f.path) } : {}),
       ...(adv > 0 ? { advance: { amount: adv, method: advance.method } } : {}),
     };
 
@@ -286,6 +290,15 @@ export default function NewOrder() {
               </div>
               <Textarea id="notes" className="sm:col-span-2" label="Notes for the designer / press" value={details.notes}
                 onChange={(e) => setDetails((d) => ({ ...d, notes: e.target.value }))} />
+            </div>
+          </Card>
+
+          <Card>
+            <CardHead title="Linked files" meta="Design, proof and print files for this order, from this computer or the shop network" />
+            <div className="mt-4">
+              <LinkedFiles files={files}
+                onAdd={async (paths) => setFiles((list) => [...list, ...paths.map((path) => ({ path, name: fileNameOf(path) }))])}
+                onRemove={(f) => setFiles((list) => list.filter((x) => x.path !== f.path))} />
             </div>
           </Card>
         </div>

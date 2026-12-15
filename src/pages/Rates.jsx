@@ -1,6 +1,6 @@
-import { confirm } from '../lib/confirm.js';
 // Rates the calculators use, saved in the database so every computer sees the same numbers:
 // flex rates per sq ft, and wedding card books (one per company) with their monthly rate lists.
+import { confirm } from '../lib/confirm.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Button, Card, CardHead, EmptyRow, ICON, PageHeader, Segmented, TD, TR, Table, Th } from '../components/ui.jsx';

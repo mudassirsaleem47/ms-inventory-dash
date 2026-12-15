@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "npm test -w server",
-    "seed": "npm run seed -w server"
+    "seed": "npm run seed -w server",
+    "file-helper": "powershell -NoProfile -STA -ExecutionPolicy Bypass -File public/file-helper/ms-printers-file-helper.ps1"
   },
   "dependencies": {
     "lucide-react": "^1.85.0",

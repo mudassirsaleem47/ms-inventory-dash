@@ -12,6 +12,8 @@ const FAQ = [
   ['What do the order steps mean?', 'Received (order taken) → Designing → Proof sent (shown to the customer) → Approved → Printing → Ready (waiting for pickup) → Delivered. An order can be cancelled before delivery.'],
   ['Who can see what?', 'Staff can take orders, receive payments and change stock. Managers can also add expenses and see reports. The owner can do everything, including adding staff in Settings.'],
   ['I forgot my password', 'Ask the owner. In Settings → Staff they can switch your account off and on, and add a new account for you if needed.'],
+  ['How do I link design files to an order?', 'In New order, or in an open order under Files, press Browse files and pick the PDF, CorelDRAW, Illustrator or Photoshop files. Or Shift + right-click a file in Windows, choose "Copy as path" and paste it in the box. Only the path is saved; the file stays on the computer. Click a linked file to open it in its own program, or use the folder button to show it in its folder.'],
+  ['Linked files do not open', 'Each computer needs the MS Printers file helper, set up once. Click a linked file or Browse files and the portal shows the setup: copy the command, open PowerShell, paste it and press Enter. After that it starts by itself with Windows. A file on another computer opens only if that folder is shared on the network and the path starts with \\\\COMPUTER-NAME.'],
   ['How do I see profit?', 'Open Reports and pick a period. Profit is the money collected minus expenses in that period. "Still to collect" shows what customers still owe on open orders.'],
 ];
 

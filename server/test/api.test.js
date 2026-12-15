@@ -307,3 +307,34 @@ test('customers: only owner or manager can delete, and only without orders or pa
   const id = withOrder?._id || withOrder;
   if (id) assert.equal((await api('DELETE', `/customers/${id}`)).status, 409);
 });
+
+test('orders keep linked file paths: on create, added later, and unlinked', async () => {
+  const r = await api('POST', '/orders', {
+    newCustomer: { name: 'Files Customer' },
+    items: [{ productType: cardType._id, quantity: 100, unitPrice: 50,
+      specs: { brideName: 'A', groomName: 'B', baratDate: '2026-12-30', language: 'Urdu' } }],
+    files: ['"D:\\Designs\\Ahmed\\card front.cdr"', 'D:\\Designs\\Ahmed\\proof.pdf'],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  let o = r.body.order;
+  assert.deepEqual(o.files.map((f) => [f.path, f.name]), [
+    ['D:\\Designs\\Ahmed\\card front.cdr', 'card front.cdr'],
+    ['D:\\Designs\\Ahmed\\proof.pdf', 'proof.pdf'],
+  ]);
+
+  const bad = await api('POST', `/orders/${o._id}/files`, { paths: ['card.cdr'] });
+  assert.equal(bad.status, 400);
+
+  const add = await api('POST', `/orders/${o._id}/files`, { paths: ['d:\\designs\\ahmed\\PROOF.pdf', '\\\\SHOP-PC\\Work\\logo.ai'] }, staffToken);
+  assert.equal(add.status, 201, JSON.stringify(add.body));
+  assert.equal(add.body.added, 1); // the proof is already linked
+  o = add.body.order;
+  assert.equal(o.files.length, 3);
+  assert.equal(o.files[2].name, 'logo.ai');
+  assert.equal(o.files[2].addedBy.name.length > 0, true);
+
+  const del = await api('DELETE', `/orders/${o._id}/files/${o.files[0]._id}`);
+  assert.equal(del.status, 200);
+  assert.deepEqual(del.body.order.files.map((f) => f.name), ['proof.pdf', 'logo.ai']);
+  assert.equal((await api('DELETE', `/orders/${o._id}/files/${o.files[0]._id}`)).status, 404);
+});

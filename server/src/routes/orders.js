@@ -26,6 +26,13 @@ const newCustomerBody = z.object({
   organization: z.string().trim().optional(),
 });
 
+// A full path on a shop computer: C:\..., D:/..., a network share \\PC\share\... or /Users/...
+const filePath = z.string().trim().max(1000)
+  .transform((p) => p.replace(/^"(.*)"$/, '$1')) // Windows "Copy as path" adds quotes
+  .refine((p) => /^([a-zA-Z]:[\\/]|\\\\[^\\]+\\|\/)/.test(p), 'Use the full path of the file, like D:\\Designs\\card.cdr');
+const fileName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+const linkFiles = (paths, userId) => [...new Set(paths)].map((path) => ({ path, name: fileName(path), addedBy: userId }));
+
 const orderBody = z.object({
   // Either an existing customer id, or a new walk-in customer to create
   customer: z.string().refine(isId).optional(),
@@ -36,10 +43,11 @@ const orderBody = z.object({
   discount: z.number().min(0).default(0),
   notes: z.string().trim().optional(),
   advance: z.object({ amount: z.number().min(1), method: z.enum(PAYMENT_METHODS).default('cash') }).optional(),
+  files: z.array(filePath).max(50).optional(),
 });
 
 const populate = (q) => q.populate('customer', 'name phone organization type').populate('createdBy', 'name')
-  .populate('statusHistory.by', 'name');
+  .populate('statusHistory.by', 'name').populate('files.addedBy', 'name');
 
 ordersRouter.get('/', async (req, res) => {
   const { page, limit, skip } = paging(req.query);
@@ -92,6 +100,7 @@ ordersRouter.post('/', async (req, res) => {
     dueDate: body.dueDate,
     discount: body.discount,
     notes: body.notes,
+    files: linkFiles(body.files || [], req.user._id),
     createdBy: req.user._id,
     statusHistory: [{ status: 'received', by: req.user._id }],
   });
@@ -107,7 +116,7 @@ ordersRouter.post('/', async (req, res) => {
 
 // Items and prices can only change before printing starts
 ordersRouter.patch('/:id', async (req, res) => {
-  const body = parse(orderBody.omit({ customer: true, newCustomer: true, advance: true }).partial(), req.body);
+  const body = parse(orderBody.omit({ customer: true, newCustomer: true, advance: true, files: true }).partial(), req.body);
   const order = await Order.findById(req.params.id);
   if (!order) throw notFound('Order');
   if (body.items) {
@@ -117,6 +126,30 @@ ordersRouter.patch('/:id', async (req, res) => {
     order.items = await buildItems(body.items);
   }
   for (const k of ['priority', 'dueDate', 'discount', 'notes']) if (k in body) order[k] = body[k];
+  await order.save();
+  res.json({ order: await populate(Order.findById(order._id)) });
+});
+
+// Link more files to an order; a path already linked is skipped
+ordersRouter.post('/:id/files', async (req, res) => {
+  const { paths } = parse(z.object({ paths: z.array(filePath).min(1, 'Add at least one file').max(50) }), req.body);
+  const order = await Order.findById(req.params.id);
+  if (!order) throw notFound('Order');
+  const have = new Set(order.files.map((f) => f.path.toLowerCase()));
+  const fresh = linkFiles(paths.filter((p) => !have.has(p.toLowerCase())), req.user._id);
+  if (order.files.length + fresh.length > 50) throw new HttpError(400, 'An order can have up to 50 linked files');
+  order.files.push(...fresh);
+  await order.save();
+  res.status(201).json({ added: fresh.length, order: await populate(Order.findById(order._id)) });
+});
+
+// Unlink a file (the file on the computer is not touched)
+ordersRouter.delete('/:id/files/:fileId', async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) throw notFound('Order');
+  const f = order.files.id(req.params.fileId);
+  if (!f) throw notFound('Linked file');
+  f.deleteOne();
   await order.save();
   res.json({ order: await populate(Order.findById(order._id)) });
 });

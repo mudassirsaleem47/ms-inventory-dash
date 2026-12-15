@@ -52,6 +52,18 @@ const statusEntrySchema = new mongoose.Schema(
   { _id: false },
 );
 
+// A design or print file on the shop's computers, linked by its full path (the file itself
+// stays where it is). The portal opens it through the local file helper (tools/file-helper).
+const linkedFileSchema = new mongoose.Schema(
+  {
+    path: { type: String, required: true, trim: true, maxlength: 1000 },
+    name: { type: String, trim: true },
+    addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    addedAt: { type: Date, default: Date.now },
+  },
+  { _id: true },
+);
+
 const orderSchema = new mongoose.Schema(
   {
     orderNo: { type: String, required: true, unique: true }, // MS-2026-0001
@@ -68,6 +80,7 @@ const orderSchema = new mongoose.Schema(
     balance: { type: Number, default: 0 },
     stockDeducted: { type: Boolean, default: false },
     notes: { type: String, trim: true },
+    files: [linkedFileSchema],
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },
