@@ -32,18 +32,31 @@ export function quoteTiers(input, quantities) {
 /**
  * Wedding card from the rate list. The rate is per 100 cards, and each card comes with
  * `innersIncluded` inners (the list's PCS). If the customer wants more inners per card, each
- * extra one costs `innerPerPc` per card. Discount and other charges are Rs for the whole order.
+ * extra one costs `innerPerPc` per card. The printing fee is Rs per 100 cards or Rs for the whole
+ * order (see `printingPer`). Discount and other charges are Rs for the whole order.
  */
-export function weddingCard({ qty, ratePer100, innersIncluded = 0, innersWanted = 0, innerPerPc = 0, other = 0, discount = 0 }) {
+// printingFee is charged per 100 cards (printingPer: 'per100') or once for the whole order ('order').
+// Our cost: the company's list rates (costRatePer100, costInnerPerPc) less its discount to us
+// (costDiscountPct), plus our printing cost per 100 cards. Other charges count as profit.
+export function weddingCard({ qty, ratePer100, innersIncluded = 0, innersWanted = 0, innerPerPc = 0, printingFee = 0, printingPer = 'per100', other = 0, discount = 0,
+  costRatePer100 = ratePer100, costInnerPerPc = innerPerPc, costDiscountPct = 0, printCostPer100 = 0 }) {
   const q = Math.max(0, Math.floor(n(qty)));
   const cards = (q / 100) * n(ratePer100);
   const inners = Math.max(0, Math.floor(n(innersWanted)) - Math.max(0, Math.floor(n(innersIncluded))));
   const innerCost = q * inners * n(innerPerPc);
-  const subtotal = cards + innerCost + n(other);
+  const printing = q ? (printingPer === 'order' ? n(printingFee) : (q / 100) * n(printingFee)) : 0;
+  const subtotal = cards + innerCost + printing + n(other);
   const off = Math.min(n(discount), subtotal);
   const total = subtotal - off;
+  const keep = 1 - Math.min(100, Math.max(0, n(costDiscountPct))) / 100;
+  const ourCards = (q / 100) * n(costRatePer100) * keep;
+  const ourInners = q * inners * n(costInnerPerPc) * keep;
+  const ourPrinting = (q / 100) * n(printCostPer100);
+  const cost = ourCards + ourInners + ourPrinting;
+  const profit = total - cost;
   return {
-    qty: q, cards, inners, innerCost, other: n(other), subtotal, discount: off, total,
+    qty: q, cards, inners, innerCost, printing, other: n(other), subtotal, discount: off, total,
+    ourCards, ourInners, ourPrinting, cost, profit, marginPct: total ? (profit / total) * 100 : 0,
     perCard: q ? total / q : 0, per100: q ? (total / q) * 100 : 0, advance: roundUp(total / 2, 100),
   };
 }

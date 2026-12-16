@@ -114,19 +114,36 @@ ordersRouter.post('/', async (req, res) => {
   res.status(201).json({ order: await populate(Order.findById(order._id)) });
 });
 
-// Items and prices can only change before printing starts
+// Editing an order: its customer, details and (before printing starts) its items and prices.
+// The total can't go below what has already been paid.
+export const EDITABLE_ITEMS = ['received', 'designing', 'proof_sent', 'approved'];
 ordersRouter.patch('/:id', async (req, res) => {
-  const body = parse(orderBody.omit({ customer: true, newCustomer: true, advance: true, files: true }).partial(), req.body);
+  const raw = { ...req.body };
+  const clearDue = raw.dueDate === null || raw.dueDate === '';
+  if (clearDue) delete raw.dueDate;
+  const body = parse(orderBody.omit({ newCustomer: true, advance: true, files: true }).partial(), raw);
   const order = await Order.findById(req.params.id);
   if (!order) throw notFound('Order');
   if (body.items) {
-    if (!['received', 'designing', 'proof_sent', 'approved'].includes(order.status)) {
+    if (!EDITABLE_ITEMS.includes(order.status)) {
       throw new HttpError(409, 'Items can only be changed before printing starts');
     }
     order.items = await buildItems(body.items);
   }
+  let customerChanged = false;
+  if (body.customer && String(body.customer) !== String(order.customer)) {
+    if (!(await Customer.exists({ _id: body.customer }))) throw notFound('Customer');
+    order.customer = body.customer;
+    customerChanged = true;
+  }
   for (const k of ['priority', 'dueDate', 'discount', 'notes']) if (k in body) order[k] = body[k];
+  if (clearDue) order.dueDate = undefined;
+  await order.validate(); // recalculates the totals
+  if (order.total < order.paid) {
+    throw new HttpError(400, `The new total (${order.total}) is less than what has been paid (${order.paid}). Record a refund first.`);
+  }
   await order.save();
+  if (customerChanged) await Payment.updateMany({ order: order._id }, { customer: order.customer });
   res.json({ order: await populate(Order.findById(order._id)) });
 });
 
@@ -149,6 +166,7 @@ ordersRouter.delete('/:id/files/:fileId', async (req, res) => {
   if (!order) throw notFound('Order');
   const f = order.files.id(req.params.fileId);
   if (!f) throw notFound('Linked file');
+  res.locals.subject = f.name;
   f.deleteOne();
   await order.save();
   res.json({ order: await populate(Order.findById(order._id)) });

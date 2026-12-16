@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Phone, Trash2, UserPlus } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
@@ -11,12 +11,23 @@ import { toast } from '../lib/toast.js';
 import { play } from '../lib/sound.js';
 import { confirm } from '../lib/confirm.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { discardDraft, getDraft, newDraftId, useDraft, useGrowFromBubble } from '../lib/drafts.js';
 
 const PAGE = 15;
 const empty = { name: '', phone: '', whatsapp: '', type: 'individual', organization: '', city: '', address: '', notes: '' };
 
-function CustomerForm({ initial, onSaved, onCancel }) {
-  const [form, setForm] = useState({ ...empty, ...initial });
+// Kept as a draft while being filled in (see lib/drafts.js)
+function CustomerForm({ initial, draftId, onSaved, onCancel }) {
+  const [base] = useState(() => Object.fromEntries(Object.keys(empty).map((k) => [k, initial?.[k] ?? empty[k]])));
+  const [form, setForm] = useState(() => ({ ...base, ...getDraft(draftId)?.value }));
+  const ref = useRef(null);
+  useGrowFromBubble(ref);
+  useDraft({
+    id: draftId, kind: initial?._id ? 'customer-edit' : 'customer', path: `/customers?draft=${draftId}`,
+    title: initial?._id ? `Editing ${initial.name}` : form.name || 'New customer',
+    subtitle: [form.organization, form.phone].filter(Boolean).join(' · '),
+    value: form, empty: base,
+  });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
@@ -29,6 +40,7 @@ function CustomerForm({ initial, onSaved, onCancel }) {
       const d = initial?._id
         ? await api(`/customers/${initial._id}`, { method: 'PATCH', body })
         : await api('/customers', { method: 'POST', body });
+      discardDraft(draftId);
       toast(initial?._id ? 'Customer updated' : `${d.customer.name} added`);
       onSaved(d.customer);
     } catch (err) {
@@ -39,7 +51,7 @@ function CustomerForm({ initial, onSaved, onCancel }) {
   };
 
   return (
-    <form onSubmit={save} noValidate className="space-y-4">
+    <form ref={ref} onSubmit={save} noValidate className="space-y-4">
       {errors.form && <p className="rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{errors.form}</p>}
       <Input id="cf-name" label="Name" required value={form.name} onChange={set('name')} error={errors.name} autoFocus />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -52,7 +64,7 @@ function CustomerForm({ initial, onSaved, onCancel }) {
       <Textarea id="cf-addr" label="Address" rows={2} value={form.address} onChange={set('address')} />
       <Textarea id="cf-notes" label="Notes" rows={2} value={form.notes} onChange={set('notes')} />
       <div className="flex justify-end gap-2 pt-2">
-        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button variant="ghost" onClick={() => { discardDraft(draftId); onCancel(); }}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={saving} data-sound="none">{saving ? 'Saving…' : 'Save customer'}</Button>
       </div>
     </form>
@@ -152,6 +164,16 @@ export default function Customers() {
   useEffect(() => {
     const o = params.get('open');
     if (o) { setPanel({ mode: 'view', id: o }); setParams({}, { replace: true }); }
+    // Reopening a draft from its bubble
+    const draft = params.get('draft');
+    if (draft) {
+      setParams({}, { replace: true });
+      const editOf = draft.startsWith('customer-edit-') && draft.slice('customer-edit-'.length);
+      if (editOf) {
+        api(`/customers/${editOf}`).then((d) => setPanel({ mode: 'edit', customer: d.customer, draftId: draft }))
+          .catch(() => { discardDraft(draft); toast('That customer no longer exists', { tone: 'error' }); });
+      } else setPanel({ mode: 'new', draftId: draft });
+    }
   }, [params, setParams]);
 
   const list = useApi('/customers', { q: term, type: type === 'all' ? undefined : type, page, limit: PAGE });
@@ -163,7 +185,7 @@ export default function Customers() {
   return (
     <>
       <PageHeader title="Customers" meta={list.data ? `${list.data.total} customers` : 'People, schools and businesses who order from you'}>
-        <Button variant="primary" icon={UserPlus} onClick={() => setPanel({ mode: 'new' })}>New customer</Button>
+        <Button variant="primary" icon={UserPlus} onClick={() => setPanel({ mode: 'new', draftId: newDraftId('customer') })}>New customer</Button>
       </PageHeader>
 
       <Card flush>
@@ -198,10 +220,10 @@ export default function Customers() {
         title={panel?.mode === 'new' ? 'New customer' : panel?.mode === 'edit' ? 'Edit customer' : 'Customer'}>
         {panel?.mode === 'view' && <CustomerDetail key={panel.id} id={panel.id} onDeleted={() => { close(); list.reload(); }} onEdit={async () => {
           const d = await api(`/customers/${panel.id}`);
-          setPanel({ mode: 'edit', customer: d.customer });
+          setPanel({ mode: 'edit', customer: d.customer, draftId: `customer-edit-${d.customer._id}` });
         }} />}
         {(panel?.mode === 'new' || panel?.mode === 'edit') && (
-          <CustomerForm key={panel.customer?._id || 'new'} initial={panel.customer} onSaved={saved} onCancel={close} />
+          <CustomerForm key={panel.draftId} draftId={panel.draftId} initial={panel.customer} onSaved={saved} onCancel={close} />
         )}
       </Drawer>
     </>

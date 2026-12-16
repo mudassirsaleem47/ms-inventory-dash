@@ -52,6 +52,31 @@ function FlexRates({ flex, onSaved }) {
   );
 }
 
+// What printing wedding cards costs us, for the card calculator's profit
+function CardPrinting({ cards, onSaved }) {
+  const [cost, setCost] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setCost(cards?.printCostPer100 ?? ''); }, [cards?.printCostPer100]);
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    if (await run(() => api('/rates', { method: 'PUT', body: { cards: { printCostPer100: Number(cost) || 0 } } }))) {
+      toast('Card printing cost saved');
+      onSaved();
+    }
+    setSaving(false);
+  };
+  return (
+    <Card>
+      <CardHead title="Wedding card printing" meta="What printing costs us. The card calculator takes it off to show the profit." />
+      <form onSubmit={save} className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+        <Input id="r-cprint" label="Our printing cost per 100 cards" hint="ink, plates, labour" type="number" min="0" step="any" value={cost} onChange={(e) => setCost(e.target.value)} />
+        <Button type="submit" variant="primary" disabled={saving} className="h-11">{saving ? 'Saving…' : 'Save'}</Button>
+      </form>
+    </Card>
+  );
+}
+
 // ---------- upload (new list or update a list) ----------
 function Upload({ kind, book, list, onDone, onCancel }) {
   const [text, setText] = useState('');
@@ -185,8 +210,10 @@ function BookPanel({ book, onChanged }) {
   const [listId, setListId] = useState(book.current?._id || '');
   const [upload, setUpload] = useState(null); // 'new' | 'update'
   const [inner, setInner] = useState(book.extraInnerPerPc ?? 0);
+  const [disc, setDisc] = useState(book.discountPct ?? 0);
   const [q, setQ] = useState('');
   useEffect(() => { setInner(book.extraInnerPerPc ?? 0); }, [book.extraInnerPerPc]);
+  useEffect(() => { setDisc(book.discountPct ?? 0); }, [book.discountPct]);
   useEffect(() => { if (!book.lists.some((l) => l._id === listId)) setListId(book.current?._id || ''); }, [book, listId]);
 
   const summary = book.lists.find((l) => l._id === listId);
@@ -197,8 +224,8 @@ function BookPanel({ book, onChanged }) {
 
   const saveInner = async (e) => {
     e.preventDefault();
-    if (await run(() => api(`/rates/books/${book._id}`, { method: 'PATCH', body: { extraInnerPerPc: Number(inner) || 0 } }))) {
-      toast(`${book.name}: default extra inner saved`);
+    if (await run(() => api(`/rates/books/${book._id}`, { method: 'PATCH', body: { extraInnerPerPc: Number(inner) || 0, discountPct: Number(disc) || 0 } }))) {
+      toast(`${book.name}: saved`);
       onChanged();
     }
   };
@@ -218,9 +245,11 @@ function BookPanel({ book, onChanged }) {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <form onSubmit={saveInner} className="flex items-end gap-2">
+        <form onSubmit={saveInner} className="flex flex-wrap items-end gap-2">
           <Input id={`r-inner-${book._id}`} className="w-60" label="Default extra inner, per piece" hint="if a card has none"
             type="number" min="0" step="any" value={inner} onChange={(e) => setInner(e.target.value)} />
+          <Input id={`r-disc-${book._id}`} className="w-60" label="Company discount to us %" hint="off the list rate"
+            type="number" min="0" max="90" step="any" value={disc} onChange={(e) => setDisc(e.target.value)} />
           <Button type="submit" className="h-11">Save</Button>
         </form>
         <Button variant="ghost" icon={Trash2} onClick={removeBook}>Delete book</Button>
@@ -340,6 +369,7 @@ export default function Rates() {
       {r.error ? <ErrorState error={r.error} onRetry={r.reload} /> : !rates ? <Loading /> : (
         <div className="space-y-6">
           <FlexRates flex={rates.flex} onSaved={r.reload} />
+          <CardPrinting cards={rates.cards} onSaved={r.reload} />
           <Books books={rates.books} reload={r.reload} />
         </div>
       )}

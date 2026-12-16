@@ -44,6 +44,12 @@ async function loadBook(id) {
   if (!book) throw notFound('Book');
   return book;
 }
+// "Nadeem Shafiq 2026-09 list", for the activity log
+async function listLabel(list) {
+  const b = await CardBook.findById(list.book).select('name');
+  return `${b?.name || 'Book'} ${list.month} list`;
+}
+
 async function loadList(id) {
   if (!isId(id)) throw notFound('Rate list');
   const list = await RateList.findById(id);
@@ -58,6 +64,7 @@ ratesRouter.get('/', async (_req, res) => {
   res.json({
     rates: {
       flex: { costRate: r.flexCostRate, sellRate: r.flexSellRate },
+      cards: { printCostPer100: r.cardPrintCostPer100 },
       books: books.map((b) => {
         const own = lists.filter((l) => String(l.book) === String(b._id));
         return { ...b.toJSON(), current: own[0] || null, lists: own };
@@ -67,18 +74,23 @@ ratesRouter.get('/', async (_req, res) => {
 });
 
 ratesRouter.put('/', canEdit, async (req, res) => {
-  const body = parse(z.object({ flex: z.object({ costRate: z.number().min(0).optional(), sellRate: z.number().min(0).optional() }) }), req.body);
+  const body = parse(z.object({
+    flex: z.object({ costRate: z.number().min(0).optional(), sellRate: z.number().min(0).optional() }).optional(),
+    cards: z.object({ printCostPer100: z.number().min(0).optional() }).optional(),
+  }), req.body);
   const r = await getShopRates();
-  if (body.flex.costRate !== undefined) r.flexCostRate = body.flex.costRate;
-  if (body.flex.sellRate !== undefined) r.flexSellRate = body.flex.sellRate;
+  if (body.flex?.costRate !== undefined) r.flexCostRate = body.flex.costRate;
+  if (body.flex?.sellRate !== undefined) r.flexSellRate = body.flex.sellRate;
+  if (body.cards?.printCostPer100 !== undefined) r.cardPrintCostPer100 = body.cards.printCostPer100;
   await r.save();
-  res.json({ flex: { costRate: r.flexCostRate, sellRate: r.flexSellRate } });
+  res.json({ flex: { costRate: r.flexCostRate, sellRate: r.flexSellRate }, cards: { printCostPer100: r.cardPrintCostPer100 } });
 });
 
 // ---- books ----
 const bookBody = z.object({
   name: z.string().trim().min(2, 'Enter the book or company name').max(80),
   extraInnerPerPc: z.number().min(0).default(0),
+  discountPct: z.number().min(0).max(90, 'Discount can be up to 90%').optional(),
   notes: z.string().trim().max(300).optional(),
 });
 
@@ -89,13 +101,15 @@ ratesRouter.post('/books', canEdit, async (req, res) => {
 
 ratesRouter.patch('/books/:id', canEdit, async (req, res) => {
   const book = await loadBook(req.params.id);
-  Object.assign(book, parse(bookBody.partial(), req.body));
+  const patch = parse(bookBody.partial(), req.body);
+  for (const k of Object.keys(patch)) if (k in req.body) book[k] = patch[k]; // defaults must not reset unsent fields
   await book.save();
   res.json({ book });
 });
 
 ratesRouter.delete('/books/:id', canEdit, async (req, res) => {
   const book = await loadBook(req.params.id);
+  res.locals.subject = book.name;
   const { deletedCount } = await RateList.deleteMany({ book: book._id });
   await book.deleteOne();
   res.json({ ok: true, listsRemoved: deletedCount });
@@ -111,6 +125,7 @@ ratesRouter.get('/books/:id/current', async (req, res) => {
 // Add a new list for a month. It becomes current if it is the latest month.
 ratesRouter.post('/books/:id/lists', canEdit, async (req, res) => {
   const book = await loadBook(req.params.id);
+  res.locals.subject = book.name;
   const body = parse(z.object({ month, rows: rows.min(1, 'The list is empty') }), req.body);
   if (await RateList.exists({ book: book._id, month: body.month })) {
     throw new HttpError(409, `${book.name} already has a list for that month. Update that list instead.`);
@@ -129,6 +144,7 @@ ratesRouter.get('/lists/:id', async (req, res) => {
 // Update a list from an upload: "merge" adds and changes designs, "replace" swaps all rows
 ratesRouter.put('/lists/:id/rows', canEdit, async (req, res) => {
   const list = await loadList(req.params.id);
+  res.locals.subject = await listLabel(list);
   const body = parse(z.object({ rows: rows.min(1, 'The list is empty'), mode: z.enum(['merge', 'replace']).default('merge') }), req.body);
   const incoming = dedupe(body.rows);
   let added = 0;
@@ -153,6 +169,7 @@ ratesRouter.put('/lists/:id/rows', canEdit, async (req, res) => {
 // Add or change one design in a list
 ratesRouter.post('/lists/:id/rows', canEdit, async (req, res) => {
   const list = await loadList(req.params.id);
+  res.locals.subject = await listLabel(list);
   const r = clean(parse(row, req.body));
   const i = list.rows.findIndex((x) => x.code === r.code);
   if (i >= 0) list.rows.splice(i, 1, r); else list.rows.push(r);
@@ -162,6 +179,7 @@ ratesRouter.post('/lists/:id/rows', canEdit, async (req, res) => {
 
 ratesRouter.delete('/lists/:id/rows/:code', canEdit, async (req, res) => {
   const list = await loadList(req.params.id);
+  res.locals.subject = await listLabel(list);
   const code = String(req.params.code).toUpperCase().trim();
   const before = list.rows.length;
   list.rows = list.rows.filter((x) => x.code !== code);
@@ -172,6 +190,7 @@ ratesRouter.delete('/lists/:id/rows/:code', canEdit, async (req, res) => {
 
 ratesRouter.delete('/lists/:id', canEdit, async (req, res) => {
   const list = await loadList(req.params.id);
+  res.locals.subject = await listLabel(list);
   await list.deleteOne();
   res.json({ ok: true });
 });

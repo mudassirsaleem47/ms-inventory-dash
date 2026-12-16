@@ -157,5 +157,6 @@ customersRouter.delete('/:id', requireRole('owner', 'manager'), async (req, res)
   if (orders || payments) throw new HttpError(409, 'This customer has orders or payments, so they cannot be deleted');
   const c = await Customer.findByIdAndDelete(req.params.id);
   if (!c) throw notFound('Customer');
+  res.locals.subject = c.name;
   res.json({ ok: true });
 });

@@ -2,7 +2,7 @@
 // item's form is built from its product type's fields (a wedding card asks for the card
 // design and the couple's details, a shield for the recipient and award…).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
 import { Avatar, Button, Card, CardHead, ICON, PageHeader, Segmented } from '../components/ui.jsx';
@@ -15,6 +15,8 @@ import { CUSTOMER_TYPES, PAYMENT_METHODS } from '../lib/shop.js';
 import { money } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import { play } from '../lib/sound.js';
+import { confirm } from '../lib/confirm.js';
+import { discardDraft, getDraft, newDraftId, useDraft, useGrowFromBubble } from '../lib/drafts.js';
 
 let itemSeq = 0;
 const newItem = () => ({ key: ++itemSeq, productType: '', inventoryCode: '', quantity: '', unitPrice: '', description: '', specs: {} });
@@ -165,17 +167,59 @@ function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors 
 }
 
 // ---------- The page ----------
+// One page for taking a new order (/orders/new) and editing one (/orders/:id/edit). Whatever
+// is typed is kept as a draft until the order is saved, so leaving halfway loses nothing.
+const EDITABLE_ITEMS = ['received', 'designing', 'proof_sent', 'approved'];
+const EMPTY_DETAILS = { dueDate: '', priority: 'normal', discount: '', notes: '' };
+
+function formFromOrder(o) {
+  return {
+    customer: o.customer ? { id: o.customer._id, name: o.customer.name, phone: o.customer.phone, organization: o.customer.organization } : {},
+    items: o.items.map((it) => ({
+      key: ++itemSeq, productType: it.productType?._id || it.productType, inventoryCode: it.inventoryCode || '',
+      quantity: it.quantity, unitPrice: it.unitPrice, description: it.description || '', specs: it.specs || {},
+    })),
+    details: { dueDate: o.dueDate ? String(o.dueDate).slice(0, 10) : '', priority: o.priority || 'normal', discount: o.discount || '', notes: o.notes || '' },
+  };
+}
+
 export default function NewOrder() {
+  const { id: editId } = useParams();
+  const loaded = useApi(editId ? `/orders/${editId}` : null, undefined, { enabled: !!editId });
+  if (editId && loaded.error) return <ErrorState error={loaded.error} onRetry={loaded.reload} />;
+  if (editId && !loaded.data) return <Loading label="Loading the order" />;
+  return <OrderForm key={editId || 'new'} order={loaded.data?.order} />;
+}
+
+function OrderForm({ order }) {
   const navigate = useNavigate();
+  const editing = !!order;
+  const [params, setParams] = useSearchParams();
   const typesQ = useApi('/product-types');
   const types = typesQ.data?.productTypes || [];
-  const [customer, setCustomer] = useState({});
-  const [items, setItems] = useState(() => [newItem()]);
-  const [details, setDetails] = useState({ dueDate: '', priority: 'normal', discount: '', notes: '' });
+
+  // Which draft this form writes to: one per order being edited, or a new one per new order
+  const [draftId] = useState(() => (editing ? `order-edit-${order._id}` : params.get('draft') || newDraftId('order')));
+  useEffect(() => {
+    if (!editing && params.get('draft') !== draftId) setParams((p) => { p.set('draft', draftId); return p; }, { replace: true });
+  }, [editing, draftId, params, setParams]);
+
+  // What the form starts as; a draft (if any) is laid over it
+  const [base] = useState(() => (editing
+    ? { ...formFromOrder(order), advance: { amount: '', method: 'cash' }, files: [] }
+    : { customer: {}, items: [newItem()], details: EMPTY_DETAILS, advance: { amount: '', method: 'cash' }, files: [] }));
+  const [start] = useState(() => {
+    const d = getDraft(draftId)?.value;
+    if (d?.items) itemSeq = Math.max(itemSeq, ...d.items.map((i) => i.key || 0));
+    return d ? { ...base, ...d } : base;
+  });
+  const [customer, setCustomer] = useState(start.customer);
+  const [items, setItems] = useState(start.items);
+  const [details, setDetails] = useState(start.details);
+  const restoredDraft = start !== base;
 
   // Coming from a calculator: /orders/new?product=wedding-card&qty=400&price=89&note=…
-  const [params] = useSearchParams();
-  const prefilled = useRef(false);
+  const prefilled = useRef(restoredDraft || editing);
   useEffect(() => {
     if (prefilled.current || !types.length) return;
     prefilled.current = true;
@@ -188,11 +232,18 @@ export default function NewOrder() {
     if (params.get('note')) setDetails((d) => ({ ...d, notes: params.get('note') }));
     toast(`${t.name} filled in from the calculator`);
   }, [types, params]);
-  const [advance, setAdvance] = useState({ amount: '', method: 'cash' });
-  const [files, setFiles] = useState([]); // design files linked by their path on this computer
+  const [advance, setAdvance] = useState(start.advance);
+  const [files, setFiles] = useState(start.files); // design files linked by their path on this computer
+  const [orderFiles, setOrderFiles] = useState(order?.files || []); // editing: linked straight away
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const itemsLocked = editing && !EDITABLE_ITEMS.includes(order.status);
+
+  // The bubble at the bottom right, and the form growing out of it when reopened
+  const formRef = useRef(null);
+  useGrowFromBubble(formRef);
+  const typeName = (id) => types.find((t) => t._id === id)?.name;
 
   // Live totals (the server recalculates and is the source of truth)
   const [stockPrices, setStockPrices] = useState({});
@@ -209,7 +260,24 @@ export default function NewOrder() {
   const subtotal = items.reduce((s, it) => s + lineTotal(it), 0);
   const discount = Math.min(Number(details.discount) || 0, subtotal);
   const total = subtotal - discount;
-  const adv = Number(advance.amount) || 0;
+  const adv = editing ? 0 : Number(advance.amount) || 0;
+  const paid = order?.paid || 0;
+
+  const value = editing ? { customer, items, details } : { customer, items, details, advance, files };
+  const emptyValue = editing ? { customer: base.customer, items: base.items, details: base.details } : base;
+  useDraft({
+    id: draftId, kind: editing ? 'order-edit' : 'order', path: editing ? `/orders/${order._id}/edit` : `/orders/new?draft=${draftId}`,
+    title: editing ? `Order ${order.orderNo}${customer.name ? ` · ${customer.name}` : ''}` : customer.name ? `Order for ${customer.name}` : 'New order',
+    subtitle: [items.map((i) => typeName(i.productType)).filter(Boolean).join(', '), total ? money(total) : ''].filter(Boolean).join(' · '),
+    value, empty: emptyValue,
+  });
+
+  const cancel = async () => {
+    const changed = JSON.stringify(value) !== JSON.stringify(emptyValue);
+    if (changed && !(await confirm({ title: editing ? 'Throw away these changes?' : 'Throw away this order?', message: editing ? `Order ${order.orderNo} stays as it was.` : 'What you typed for this order will be lost.', confirmLabel: 'Throw away' }))) return;
+    discardDraft(draftId);
+    navigate(editing ? `/orders?open=${order.orderNo}` : '/orders');
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -220,6 +288,7 @@ export default function NewOrder() {
     if (customer.isNew && !customer.name?.trim()) er['newCustomer.name'] = 'Enter the customer name';
     items.forEach((it, i) => { if (!it.productType) er[`items.${i}.productType`] = 'Choose what is being ordered'; });
     if (adv > total) er.advance = 'Advance is more than the total';
+    if (editing && total < paid) er.discount = `The total can't be less than what is already paid (${money(paid)})`;
     if (Object.keys(er).length) { setErrors(er); setFormError('Please fill in the highlighted fields'); play('error'); return; }
 
     const body = {
@@ -233,18 +302,28 @@ export default function NewOrder() {
         specs: Object.fromEntries(Object.entries(it.specs).filter(([, v]) => v !== '' && v !== undefined && !(Array.isArray(v) && !v.length))),
       })),
       priority: details.priority,
-      dueDate: details.dueDate || undefined,
+      dueDate: details.dueDate || (editing ? null : undefined),
       discount: Number(details.discount) || 0,
       notes: details.notes || undefined,
-      ...(files.length ? { files: files.map((f) => f.path) } : {}),
+      ...(!editing && files.length ? { files: files.map((f) => f.path) } : {}),
       ...(adv > 0 ? { advance: { amount: adv, method: advance.method } } : {}),
     };
+    if (itemsLocked) delete body.items;
 
     setSaving(true);
     try {
-      const { order } = await api('/orders', { method: 'POST', body });
-      toast(`Order ${order.orderNo} saved`);
-      navigate(`/orders?open=${order.orderNo}`);
+      let saved;
+      if (editing) {
+        // A new customer typed in while editing is added first
+        if (body.newCustomer) body.customer = (await api('/customers', { method: 'POST', body: body.newCustomer })).customer._id;
+        delete body.newCustomer;
+        saved = (await api(`/orders/${order._id}`, { method: 'PATCH', body })).order;
+      } else {
+        saved = (await api('/orders', { method: 'POST', body })).order;
+      }
+      discardDraft(draftId);
+      toast(editing ? `Order ${saved.orderNo} updated` : `Order ${saved.orderNo} saved`);
+      navigate(`/orders?open=${saved.orderNo}`);
     } catch (err) {
       setErrors(err.fieldErrors || {});
       setFormError(err.message);
@@ -258,10 +337,17 @@ export default function NewOrder() {
   if (typesQ.error) return <ErrorState error={typesQ.error} onRetry={typesQ.reload} />;
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-6">
-      <PageHeader title="New order" meta="Customer, what they want, and the details to print">
-        <Button variant="ghost" onClick={() => navigate('/orders')}>Cancel</Button>
+    <form ref={formRef} onSubmit={submit} noValidate className="space-y-6">
+      <PageHeader title={editing ? `Edit order ${order.orderNo}` : 'New order'}
+        meta={editing ? 'Change the customer, items, prices or details, then save' : 'Customer, what they want, and the details to print'}>
+        <Button variant="ghost" onClick={cancel}>{editing ? 'Cancel changes' : 'Cancel'}</Button>
       </PageHeader>
+
+      {restoredDraft && (
+        <div className="animate-rise flex items-center gap-3 rounded-2xl bg-gold/12 px-4 py-3 text-sm">
+          <span className="flex-1">Picked up your draft where you left it. It stays saved until you save the order.</span>
+        </div>
+      )}
 
       {formError && <div role="alert" className="animate-rise rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{formError}</div>}
 
@@ -272,12 +358,17 @@ export default function NewOrder() {
             <div className="mt-4"><CustomerPicker value={customer} onChange={setCustomer} errors={errors} /></div>
           </Card>
 
+          {itemsLocked && (
+            <p className="rounded-2xl bg-raised px-4 py-3 text-sm text-fg-2">This order is already {order.status === 'cancelled' ? 'cancelled' : 'in printing or done'}, so its items and prices can't change. You can still change the customer, date, discount and notes.</p>
+          )}
+          <fieldset disabled={itemsLocked} className={`space-y-6 ${itemsLocked ? 'opacity-60' : ''}`}>
           {items.map((it, i) => (
             <ItemEditor key={it.key} item={it} index={i} types={types} errors={errors} canRemove={items.length > 1}
               onChange={(next) => setItems((list) => list.map((x) => (x.key === it.key ? next : x)))}
               onRemove={() => setItems((list) => list.filter((x) => x.key !== it.key))} />
           ))}
           <Button icon={Plus} onClick={() => setItems((list) => [...list, newItem()])}>Add another item</Button>
+          </fieldset>
 
           <Card>
             <CardHead title="Delivery and notes" />
@@ -296,9 +387,15 @@ export default function NewOrder() {
           <Card>
             <CardHead title="Linked files" meta="Design, proof and print files for this order, from this computer or the shop network" />
             <div className="mt-4">
-              <LinkedFiles files={files}
-                onAdd={async (paths) => setFiles((list) => [...list, ...paths.map((path) => ({ path, name: fileNameOf(path) }))])}
-                onRemove={(f) => setFiles((list) => list.filter((x) => x.path !== f.path))} />
+              {editing ? (
+                <LinkedFiles files={orderFiles}
+                  onAdd={async (paths) => setOrderFiles((await api(`/orders/${order._id}/files`, { method: 'POST', body: { paths } })).order.files)}
+                  onRemove={async (f) => { await api(`/orders/${order._id}/files/${f._id}`, { method: 'DELETE' }); setOrderFiles((list) => list.filter((x) => x._id !== f._id)); }} />
+              ) : (
+                <LinkedFiles files={files}
+                  onAdd={async (paths) => setFiles((list) => [...list, ...paths.map((path) => ({ path, name: fileNameOf(path) }))])}
+                  onRemove={(f) => setFiles((list) => list.filter((x) => x.path !== f.path))} />
+              )}
             </div>
           </Card>
         </div>
@@ -312,13 +409,20 @@ export default function NewOrder() {
             })}
           </div>
           <div className="my-4 border-t border-dashed border-line-strong" />
-          <Input id="discount" label="Discount" type="number" min="0" placeholder="0" value={details.discount}
+          <Input id="discount" label="Discount" type="number" min="0" placeholder="0" value={details.discount} error={errors.discount}
             onChange={(e) => setDetails((d) => ({ ...d, discount: e.target.value }))} />
           <div className="mt-4 space-y-2 text-sm">
             <Leader label={<span className="text-fg-2">Subtotal</span>} value={money(subtotal)} />
             {discount > 0 && <Leader label={<span className="text-fg-2">Discount</span>} value={`−${money(discount)}`} />}
             <Leader label="Total" value={money(total)} className="text-base font-medium" />
           </div>
+          {editing ? (
+            <div className="mt-5 space-y-2 text-sm">
+              <Leader label={<span className="text-fg-2">Paid so far</span>} value={money(paid)} />
+              <Leader label="Balance due" value={money(Math.max(0, total - paid))} className="font-medium" valueClassName={total - paid > 0 ? 'text-neg' : ''} />
+              <p className="pt-1 text-xs text-fg-3">Payments are added from the order itself.</p>
+            </div>
+          ) : (<>
           <div className="mt-5 grid grid-cols-2 gap-3">
             <Input id="adv" label="Advance" type="number" min="0" placeholder="0" value={advance.amount} error={errors.advance}
               onChange={(e) => setAdvance((a) => ({ ...a, amount: e.target.value }))} />
@@ -328,8 +432,9 @@ export default function NewOrder() {
           <div className="mt-4">
             <Leader label="Balance due" value={money(Math.max(0, total - adv))} className="font-medium" valueClassName={total - adv > 0 ? 'text-neg' : ''} />
           </div>
+          </>)}
           <Button type="submit" variant="primary" className="mt-6 h-11 w-full" disabled={saving} data-sound="none">
-            {saving ? 'Saving…' : 'Save order'}
+            {saving ? 'Saving…' : editing ? 'Save changes' : 'Save order'}
           </Button>
         </Card>
       </div>

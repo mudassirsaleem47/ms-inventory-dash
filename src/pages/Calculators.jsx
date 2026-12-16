@@ -139,7 +139,7 @@ function WeddingCardTool() {
   const ratesReq = useApi('/rates');
   const books = ratesReq.data?.rates?.books || [];
   const stock = useApi('/inventory', { category: 'card', limit: 200 });
-  const [f, set] = usePersisted('wedding-list', { book: '', design: '', qty: 300, rate: '', inners: '', innerRate: '', other: 0, discount: 0 });
+  const [f, set] = usePersisted('wedding-list', { book: '', design: '', qty: 300, rate: '', inners: '', innerRate: '', printing: 0, printingPer: 'per100', other: 0, discount: 0 });
   const book = books.find((b) => b._id === f.book) || books[0];
   const listReq = useApi(book ? `/rates/books/${book._id}/current` : null, undefined, { enabled: !!book });
   const current = listReq.data?.list;
@@ -155,7 +155,13 @@ function WeddingCardTool() {
   const innerPerPc = f.innerRate === '' || f.innerRate == null ? listInner : f.innerRate;
   const rateChanged = f.rate !== '' && f.rate != null && listRate != null && Number(f.rate) !== Number(listRate);
   const innerChanged = f.innerRate !== '' && f.innerRate != null && Number(f.innerRate) !== Number(listInner);
-  const r = weddingCard({ qty: f.qty, ratePer100, innersIncluded: included, innersWanted, innerPerPc, other: f.other, discount: f.discount });
+  const discountPct = Number(book?.discountPct) || 0; // the company's discount to us on its list rates
+  const printCostPer100 = Number(ratesReq.data?.rates?.cards?.printCostPer100) || 0;
+  const r = weddingCard({ qty: f.qty, ratePer100, innersIncluded: included, innersWanted, innerPerPc, printingFee: f.printing, printingPer: f.printingPer, other: f.other, discount: f.discount,
+    costRatePer100: listRate ?? ratePer100, costInnerPerPc: listInner, costDiscountPct: discountPct, printCostPer100 });
+  const seeProfit = can('owner', 'manager');
+  const printingRate = Number(f.printing) || 0;
+  const printingLabel = f.printingPer === 'order' ? 'Printing fee' : `Printing at ${money(printingRate)} / 100`;
   const inStock = code && (stock.data?.items || []).some((d) => d.code === code);
   const unit = r.qty ? Math.round((r.total / r.qty) * 100) / 100 : 0;
 
@@ -168,6 +174,7 @@ function WeddingCardTool() {
     `Cards: ${money(Number(ratePer100) || 0)} per 100 = ${money(r.cards)}`,
     `Inners per card: ${num(Number(innersWanted) || 0)}${included ? ` (${included} included)` : ''}`,
     r.inners ? `${r.inners} extra inner${r.inners > 1 ? 's' : ''} × ${num(r.qty)} cards at ${money(Number(innerPerPc) || 0)}: ${money(r.innerCost)}` : null,
+    r.printing ? `${printingLabel}: ${money(r.printing)}` : null,
     r.other ? `Other: ${money(r.other)}` : null,
     r.discount ? `Discount: −${money(r.discount)}` : null,
     `Total: ${money(r.total)}`,
@@ -224,6 +231,14 @@ function WeddingCardTool() {
               )}
             </div>
           )}
+          <div>
+            <NumField id="w-printing" label="Printing fee (Rs)" hint={f.printingPer === 'order' ? 'once for the order' : 'per 100 cards'}
+              value={f.printing} onChange={(v) => set({ printing: v })} />
+            <div className="mt-2">
+              <Segmented label="Printing fee is charged" value={f.printingPer || 'per100'} onChange={(v) => set({ printingPer: v })}
+                options={[['per100', 'Per 100 cards'], ['order', 'Whole order']]} />
+            </div>
+          </div>
           <NumField id="w-other" label="Other charges" hint="Rs, optional" value={f.other} onChange={(v) => set({ other: v })} />
           <NumField id="w-disc" label="Discount (Rs)" value={f.discount} onChange={(v) => set({ discount: v })} />
         </div>
@@ -232,16 +247,33 @@ function WeddingCardTool() {
         actions={<>
           <Button variant="primary" icon={ArrowRight} disabled={!r.qty || !r.total}
             onClick={() => navigate(startOrderUrl({ product: 'wedding-card', code: inStock ? code : '', qty: r.qty, price: unit,
-              note: `${book && code ? `${book.name} ` : ''}${code ? `Design ${code}. ` : ''}${money(Number(ratePer100) || 0)} per 100${r.inners ? `, ${r.inners} extra inner${r.inners > 1 ? 's' : ''}` : ''}${r.discount ? `, discount ${money(r.discount)}` : ''}. Total ${money(r.total)}.` }))}>
+              note: `${book && code ? `${book.name} ` : ''}${code ? `Design ${code}. ` : ''}${money(Number(ratePer100) || 0)} per 100${r.inners ? `, ${r.inners} extra inner${r.inners > 1 ? 's' : ''}` : ''}${r.printing ? `, printing ${money(r.printing)}` : ''}${r.discount ? `, discount ${money(r.discount)}` : ''}. Total ${money(r.total)}.` }))}>
             Start order
           </Button>
           <Button icon={ClipboardCopy} onClick={() => copyText(text)}>Copy for WhatsApp</Button>
         </>}>
         <Leader label={<span className="text-fg-2">{num(r.qty)} cards at {money(Number(ratePer100) || 0)} / 100</span>} value={money(r.cards)} />
         {r.inners > 0 && <Leader label={<span className="text-fg-2">{r.inners} extra inner{r.inners > 1 ? 's' : ''} per card at {money(Number(innerPerPc) || 0)}</span>} value={money(r.innerCost)} />}
+        {r.printing > 0 && <Leader label={<span className="text-fg-2">{printingLabel}</span>} value={money(r.printing)} />}
         {r.other > 0 && <Leader label={<span className="text-fg-2">Other charges</span>} value={money(r.other)} />}
         <Leader label={<span className="text-fg-2">Discount</span>} value={r.discount ? `−${money(r.discount)}` : money(0)} />
         <Leader label="Customer pays" value={money(r.total)} className="font-medium" />
+        {seeProfit && r.total > 0 && (
+          <>
+            <div className="my-3 border-t border-dashed border-line-strong" />
+            <Leader label={<span className="text-fg-2">Our cost of cards{discountPct ? ` (${discountPct}% off list)` : ''}</span>} value={money(r.ourCards)} />
+            {r.ourInners > 0 && <Leader label={<span className="text-fg-2">Our cost of extra inners</span>} value={money(r.ourInners)} />}
+            {r.ourPrinting > 0 && <Leader label={<span className="text-fg-2">Our printing at {money(printCostPer100)} / 100</span>} value={money(r.ourPrinting)} />}
+            <Leader label="Profit" value={`${money(r.profit)} · ${r.marginPct.toFixed(0)}%`} className="font-medium" valueClassName={r.profit >= 0 ? 'text-pos' : 'text-neg'} />
+            {(!discountPct || !printCostPer100) && (
+              <p className="mt-1 text-xs text-fg-3">
+                {!discountPct && `No company discount saved for ${book?.name || 'this book'}, so the cards cost the full list rate. `}
+                {!printCostPer100 && 'No printing cost saved. '}
+                <Link to="/rates" className="font-medium text-fg underline-offset-2 hover:underline">Set them in Rates</Link>
+              </p>
+            )}
+          </>
+        )}
         <div className="my-3 border-t border-dashed border-line-strong" />
         <Leader label={<span className="text-fg-2">Works out to</span>} value={`${money(r.per100)} per 100`} />
         <Leader label="Suggested advance (half)" value={money(r.advance)} className="font-medium" />

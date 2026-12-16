@@ -7,6 +7,8 @@ import { Logo } from './AuthLayout.jsx';
 import CommandPalette from './CommandPalette.jsx';
 import Toaster from './Toaster.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
+import DraftDock from './DraftDock.jsx';
+import { setDraftOwner } from '../lib/drafts.js';
 import { project, rubberband } from '../lib/spring.js';
 import { useDrag } from '../lib/useDrag.js';
 import { Avatar, ICON, Kbd } from './ui.jsx';
@@ -141,6 +143,7 @@ function UserMenu({ user, onLogout }) {
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
+  setDraftOwner(user?.id); // each person sees only their own drafts
   const { dark, toggle } = useTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -208,6 +211,7 @@ export default function AppLayout() {
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <Toaster />
+      <DraftDock />
       <ConfirmDialog />
     </div>
   );

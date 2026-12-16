@@ -1,6 +1,6 @@
 // App pages, shared by the sidebar and the command palette. `roles` limits who sees a page.
 import {
-  BarChart3, Boxes, Calculator, CircleHelp, HandCoins, LayoutDashboard, Package, Plus, Receipt, Settings, ShoppingCart, Tags, Users,
+  BarChart3, Boxes, History, Calculator, CircleHelp, HandCoins, LayoutDashboard, Package, Plus, Receipt, Settings, ShoppingCart, Tags, Users,
 } from 'lucide-react';
 
 export const NAV = [
@@ -20,6 +20,7 @@ export const NAV = [
     { to: '/reports', icon: BarChart3, label: 'Reports', roles: ['owner', 'manager'] },
   ] },
   { section: 'Account', items: [
+    { to: '/activity', icon: History, label: 'Activity', roles: ['owner'] },
     { to: '/settings', icon: Settings, label: 'Settings' },
     { to: '/help', icon: CircleHelp, label: 'Help' },
   ] },

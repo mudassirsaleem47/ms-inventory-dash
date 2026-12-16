@@ -32,9 +32,11 @@ paymentsRouter.get('/', async (req, res) => {
 
 // Removing a wrongly entered payment (owner only); the order balance is recalculated
 paymentsRouter.delete('/:id', requireRole('owner'), async (req, res) => {
-  const p = await Payment.findByIdAndDelete(req.params.id);
+  const p = await Payment.findByIdAndDelete(req.params.id).populate('order', 'orderNo');
   if (!p) throw notFound('Payment');
-  if (p.order) await syncPaid(p.order);
+  res.locals.subject = p.order?.orderNo;
+  res.locals.amount = p.amount;
+  if (p.order) await syncPaid(p.order._id || p.order);
   res.json({ ok: true });
 });
 
@@ -76,6 +78,8 @@ expensesRouter.patch('/:id', async (req, res) => {
 expensesRouter.delete('/:id', async (req, res) => {
   const e = await Expense.findByIdAndDelete(req.params.id);
   if (!e) throw notFound('Expense');
+  res.locals.subject = e.category;
+  res.locals.amount = e.amount;
   res.json({ ok: true });
 });
 

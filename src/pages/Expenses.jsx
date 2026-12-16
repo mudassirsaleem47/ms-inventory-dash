@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { discardDraft, getDraft, newDraftId, useDraft, useGrowFromBubble } from '../lib/drafts.js';
 import { confirm } from '../lib/confirm.js';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Card, Drawer, EmptyRow, ICON, PageHeader, Pagination, Segmented, TD, TR, Table, Th } from '../components/ui.jsx';
@@ -11,8 +13,17 @@ import { play } from '../lib/sound.js';
 
 const PAGE = 25;
 
-function ExpenseForm({ onSaved, onCancel }) {
-  const [f, setF] = useState({ category: 'stock', amount: '', date: isoDate(new Date()), vendor: '', method: 'cash', note: '' });
+// Kept as a draft while being filled in (see lib/drafts.js)
+function ExpenseForm({ draftId, onSaved, onCancel }) {
+  const [base] = useState(() => ({ category: 'stock', amount: '', date: isoDate(new Date()), vendor: '', method: 'cash', note: '' }));
+  const [f, setF] = useState(() => ({ ...base, ...getDraft(draftId)?.value }));
+  const ref = useRef(null);
+  useGrowFromBubble(ref);
+  useDraft({
+    id: draftId, kind: 'expense', path: `/expenses?draft=${draftId}`,
+    title: `${EXPENSE_LABEL[f.category] || 'New'} expense${Number(f.amount) ? ` · ${money(Number(f.amount))}` : ''}`,
+    subtitle: f.vendor, value: f, empty: base,
+  });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
@@ -22,6 +33,7 @@ function ExpenseForm({ onSaved, onCancel }) {
     setSaving(true);
     try {
       await api('/expenses', { method: 'POST', body: { ...f, amount: Number(f.amount), vendor: f.vendor || undefined, note: f.note || undefined } });
+      discardDraft(draftId);
       toast(`${EXPENSE_LABEL[f.category]} expense of ${money(Number(f.amount))} saved`);
       onSaved();
     } catch (err) {
@@ -31,7 +43,7 @@ function ExpenseForm({ onSaved, onCancel }) {
     }
   };
   return (
-    <form onSubmit={save} noValidate className="space-y-4">
+    <form ref={ref} onSubmit={save} noValidate className="space-y-4">
       {errors.form && <p className="rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{errors.form}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Select id="ex-cat" label="What for" options={EXPENSE_CATEGORIES} value={f.category} onChange={set('category')} />
@@ -42,7 +54,7 @@ function ExpenseForm({ onSaved, onCancel }) {
       <Input id="ex-vendor" label="Paid to" placeholder="Supplier, landlord, electrician…" value={f.vendor} onChange={set('vendor')} />
       <Textarea id="ex-note" label="Note" rows={2} value={f.note} onChange={set('note')} />
       <div className="flex justify-end gap-2 pt-2">
-        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button variant="ghost" onClick={() => { discardDraft(draftId); onCancel(); }}>Cancel</Button>
         <Button type="submit" variant="primary" disabled={saving} data-sound="none">{saving ? 'Saving…' : 'Save expense'}</Button>
       </div>
     </form>
@@ -52,8 +64,13 @@ function ExpenseForm({ onSaved, onCancel }) {
 export default function Expenses() {
   const [category, setCategory] = useState('all');
   const [page, setPage] = useState(1);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null); // the draft id of the expense being added
   useEffect(() => setPage(1), [category]);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => { // reopening a draft from its bubble
+    const d = params.get('draft');
+    if (d) { setAdding(d); setParams({}, { replace: true }); }
+  }, [params, setParams]);
   const list = useApi('/expenses', { category: category === 'all' ? undefined : category, page, limit: PAGE });
   const expenses = list.data?.expenses || [];
 
@@ -71,7 +88,7 @@ export default function Expenses() {
   return (
     <>
       <PageHeader title="Expenses" meta="Money spent running the shop: stock, ink, rent, salaries, bills">
-        <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add expense</Button>
+        <Button variant="primary" icon={Plus} onClick={() => setAdding(newDraftId('expense'))}>Add expense</Button>
       </PageHeader>
       <Card flush>
         <div className="p-6 pb-4">
@@ -96,8 +113,8 @@ export default function Expenses() {
         )}
         {list.data && <Pagination page={page} pageSize={PAGE} total={list.data.total} onPage={setPage} />}
       </Card>
-      <Drawer open={adding} onClose={() => setAdding(false)} title="Add expense">
-        {adding && <ExpenseForm onSaved={() => { setAdding(false); list.reload(); }} onCancel={() => setAdding(false)} />}
+      <Drawer open={!!adding} onClose={() => setAdding(null)} title="Add expense">
+        {adding && <ExpenseForm key={adding} draftId={adding} onSaved={() => { setAdding(null); list.reload(); }} onCancel={() => setAdding(null)} />}
       </Drawer>
     </>
   );

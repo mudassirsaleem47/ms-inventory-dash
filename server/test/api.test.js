@@ -338,3 +338,85 @@ test('orders keep linked file paths: on create, added later, and unlinked', asyn
   assert.deepEqual(del.body.order.files.map((f) => f.name), ['proof.pdf', 'logo.ai']);
   assert.equal((await api('DELETE', `/orders/${o._id}/files/${o.files[0]._id}`)).status, 404);
 });
+
+test('rates: company discount per book and card printing cost, for the card profit', async () => {
+  const book = (await api('POST', '/rates/books', { name: 'Discount Book', extraInnerPerPc: 6 })).body.book;
+  assert.equal(book.discountPct, 0);
+  const p = await api('PATCH', `/rates/books/${book._id}`, { discountPct: 30 });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.equal(p.body.book.discountPct, 30);
+  assert.equal(p.body.book.extraInnerPerPc, 6); // not reset by the patch
+  assert.equal((await api('PATCH', `/rates/books/${book._id}`, { discountPct: 95 })).status, 400);
+  assert.equal((await api('PATCH', `/rates/books/${book._id}`, { discountPct: 10 }, staffToken)).status, 403);
+
+  const put = await api('PUT', '/rates', { cards: { printCostPer100: 250 } });
+  assert.equal(put.status, 200, JSON.stringify(put.body));
+  const all = (await api('GET', '/rates', null, staffToken)).body.rates;
+  assert.equal(all.cards.printCostPer100, 250);
+  assert.ok(all.flex); // flex rates untouched
+  assert.equal(all.books.find((b) => b._id === book._id).discountPct, 30);
+  await api('DELETE', `/rates/books/${book._id}`);
+});
+
+test('activity log: who did what, readable, owner only', async () => {
+  const { Activity } = await import('../src/models/Activity.js');
+  await api('POST', '/auth/login', { email: 'nobody@msprinter.test', password: 'wrong-pass' }, null);
+  const cr = await api('POST', '/customers', { name: 'Log Customer', phone: '0300-1112223' }, staffToken);
+  assert.equal(cr.status, 201, JSON.stringify(cr.body));
+  const c = cr.body.customer;
+  const o = (await api('POST', '/orders', {
+    customer: c._id,
+    items: [{ productType: cardType._id, quantity: 100, unitPrice: 50, specs: { brideName: 'A', groomName: 'B', baratDate: '2026-12-30', language: 'Urdu' } }],
+    advance: { amount: 1000, method: 'cash' },
+  }, staffToken)).body.order;
+  await api('POST', `/orders/${o._id}/status`, { status: 'designing' }, staffToken);
+  await api('POST', `/orders/${o._id}/payments`, { amount: 500, method: 'jazzcash' }, staffToken);
+  await api('DELETE', `/orders/${o._id}`);
+  await api('DELETE', `/customers/${c._id}`);
+
+  assert.equal((await api('GET', '/activity', null, staffToken)).status, 403);
+  const r = await api('GET', '/activity?limit=100');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const text = r.body.entries.map((e) => `${e.userName || '-'}: ${e.summary}`);
+  const has = (re) => assert.ok(text.some((t) => re.test(t)), `missing ${re}\n${text.join('\n')}`);
+  has(/^-: Failed sign-in for nobody@msprinter\.test$/);
+  has(/^Counter Staff: Added customer Log Customer \(0300-1112223\)$/);
+  has(new RegExp(`: Took order ${o.orderNo} for Log Customer: .*total Rs 5,000, advance Rs 1,000$`));
+  has(new RegExp(`: Moved order ${o.orderNo} for Log Customer to Designing$`));
+  has(new RegExp(`: Received Rs 500 \\(JazzCash\\) on order ${o.orderNo}, balance now Rs 3,500$`));
+  has(new RegExp(`: Deleted order ${o.orderNo} and its 2 payments$`));
+  has(/: Deleted customer Log Customer$/);
+  assert.ok(r.body.users.length >= 2);
+  const raw = (await api('GET', '/activity?limit=100  assert.ok(r.body.users.length >= 2);page=1')).body.entries.concat((await api('GET', '/activity?limit=100&page=2')).body.entries)
+    .filter((e) => /^(POST|PUT|PATCH|DELETE) /.test(e.summary));
+  assert.deepEqual(raw.map((e) => e.summary), []); // every change has a readable sentence
+
+  const byStaff = await api('GET', `/activity?q=${o.orderNo}&area=payment`);
+  assert.ok(byStaff.body.entries.every((e) => e.area === 'payment'));
+  assert.ok(byStaff.body.entries.length >= 1);
+  assert.ok(await Activity.countDocuments({ action: 'auth.login' }) >= 1);
+});
+
+test('orders can be edited: customer, details and items until printing', async () => {
+  const mk = (qty, price) => [{ productType: cardType._id, quantity: qty, unitPrice: price, specs: { brideName: 'A', groomName: 'B', baratDate: '2026-12-30', language: 'Urdu' } }];
+  const o = (await api('POST', '/orders', { newCustomer: { name: 'Edit Me' }, items: mk(100, 50), dueDate: '2026-12-28', advance: { amount: 2000 } }, staffToken)).body.order;
+  const other = (await api('POST', '/customers', { name: 'Right Customer' })).body.customer;
+
+  let r = await api('PATCH', `/orders/${o._id}`, { customer: other._id, items: mk(200, 45), discount: 500, priority: 'urgent', notes: 'Gold foil', dueDate: null }, staffToken);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.order.customer.name, 'Right Customer');
+  assert.equal(r.body.order.total, 8500);
+  assert.equal(r.body.order.balance, 6500);
+  assert.equal(r.body.order.priority, 'urgent');
+  assert.equal(r.body.order.dueDate, undefined);
+  const pays = (await api('GET', `/orders/${o._id}`)).body.payments;
+  assert.ok(pays.every((p) => String(p.customer) === other._id)); // the advance moved with the order
+
+  r = await api('PATCH', `/orders/${o._id}`, { items: mk(100, 10) });
+  assert.equal(r.status, 400, JSON.stringify(r.body)); // 500 total < 2000 paid
+  assert.match(r.body.error, /less than what has been paid/);
+
+  await api('POST', `/orders/${o._id}/status`, { status: 'printing' });
+  assert.equal((await api('PATCH', `/orders/${o._id}`, { items: mk(300, 45) })).status, 409);
+  assert.equal((await api('PATCH', `/orders/${o._id}`, { notes: 'Still editable' })).status, 200);
+});

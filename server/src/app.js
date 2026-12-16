@@ -13,6 +13,8 @@ import { inventoryRouter } from './routes/inventory.js';
 import { ordersRouter } from './routes/orders.js';
 import { paymentsRouter, expensesRouter, reportsRouter } from './routes/finance.js';
 import { ratesRouter } from './routes/rates.js';
+import { activityRouter } from './routes/activity.js';
+import { activityLog } from './lib/activity.js';
 
 export function createApp() {
   const app = express();
@@ -22,6 +24,7 @@ export function createApp() {
   app.use(cors({ origin: config.corsOrigins, credentials: false }));
   app.use(express.json({ limit: '1mb' }));
   if (config.env !== 'test') app.use(morgan('dev'));
+  app.use('/api', activityLog); // writes the activity log for every change
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, business: config.businessName, db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' });
@@ -39,6 +42,7 @@ export function createApp() {
   app.use('/api/expenses', expensesRouter);
   app.use('/api/reports', reportsRouter);
   app.use('/api/rates', ratesRouter);
+  app.use('/api/activity', activityRouter);
 
   app.use('/api', (_req, _res) => { throw new HttpError(404, 'No such API endpoint'); });
   app.use(errorHandler);

@@ -2,7 +2,8 @@
 // flow, payments and history.
 import { confirm } from '../lib/confirm.js';
 import { useState } from 'react';
-import { Download, Phone, Trash2 } from 'lucide-react';
+import { Download, PencilLine, Phone, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import Leader from './Leader.jsx';
 import LinkedFiles from './LinkedFiles.jsx';
@@ -61,6 +62,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
   const [pay, setPay] = useState({ amount: '', method: 'cash' });
   const [payError, setPayError] = useState('');
   const { can } = useAuth();
+  const navigate = useNavigate();
 
   const order = data?.order;
   const payments = data?.payments || [];
@@ -142,7 +144,9 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
     <Drawer open={!!orderId} onClose={onClose} title={order ? `Order ${order.orderNo}` : 'Order'}
       footer={order && <>
         {can('owner') && <Button variant="danger" icon={Trash2} disabled={busy} onClick={remove} className="mr-auto">Delete</Button>}
-        <Button variant="ghost" onClick={onClose}>Close</Button><Button icon={Download} onClick={slip}>Order slip</Button>
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Button icon={PencilLine} onClick={() => navigate(`/orders/${order._id}/edit`)}>Edit</Button>
+        <Button icon={Download} onClick={slip}>Order slip</Button>
       </>}>
       {loading && !order && <Loading />}
       {error && <ErrorState error={error} onRetry={reload} />}
