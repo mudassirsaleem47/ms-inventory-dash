@@ -77,6 +77,79 @@ function CardPrinting({ cards, onSaved }) {
   );
 }
 
+// Visiting card qualities, each priced per 1000 cards
+let vcSeq = 0;
+const vcRow = (v = {}) => ({ key: `vc${++vcSeq}`, _id: v._id, name: v.name || '', costPer1000: v.costPer1000 ?? '', sellPer1000: v.sellPer1000 ?? '' });
+
+function VisitingCards({ list, onSaved }) {
+  const [rows, setRows] = useState(() => (list?.length ? list.map(vcRow) : [vcRow()]));
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState({});
+  const saved = JSON.stringify((list || []).map((v) => [v.name, v.costPer1000, v.sellPer1000]));
+  useEffect(() => { setRows(list?.length ? list.map(vcRow) : [vcRow()]); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const filled = rows.filter((x) => x.name.trim() || x.costPer1000 !== '' || x.sellPer1000 !== '');
+  const changed = JSON.stringify(filled.map((v) => [v.name.trim(), Number(v.costPer1000) || 0, Number(v.sellPer1000) || 0])) !== saved;
+  const set = (key, k) => (e) => {
+    setRows((list2) => list2.map((x) => (x.key === key ? { ...x, [k]: e.target.value } : x)));
+    setErrors((x) => ({ ...x, [key]: undefined }));
+  };
+
+  const save = async (e) => {
+    e.preventDefault();
+    const er = {};
+    filled.forEach((x) => { if (!x.name.trim()) er[x.key] = 'Enter the quality name'; });
+    if (Object.keys(er).length) { setErrors(er); play('error'); return; }
+    setSaving(true);
+    const body = { visitingCards: filled.map((x) => ({ ...(x._id ? { _id: x._id } : {}), name: x.name.trim(), costPer1000: Number(x.costPer1000) || 0, sellPer1000: Number(x.sellPer1000) || 0 })) };
+    if (await run(() => api('/rates', { method: 'PUT', body }))) {
+      toast('Visiting card rates saved');
+      onSaved();
+    }
+    setSaving(false);
+  };
+
+  const remove = async (x) => {
+    if (x._id && !(await confirm({ title: `Remove ${x.name || 'this quality'}?`, message: 'It is removed when you press Save.', confirmLabel: 'Remove', tone: 'danger' }))) return;
+    setRows((list2) => (list2.length > 1 ? list2.filter((y) => y.key !== x.key) : [vcRow()]));
+  };
+
+  return (
+    <Card>
+      <CardHead title="Visiting cards" meta="Rate per 1000 cards for each quality (card, print, finish)." />
+      <form onSubmit={save} className="mt-5">
+        <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_6rem_2.25rem] gap-3 px-1 pb-2 text-xs font-medium text-fg-3 sm:grid">
+          <span>Quality</span><span>Our cost / 1000</span><span>Selling rate / 1000</span><span className="text-right">Profit</span><span />
+        </div>
+        <ul className="space-y-3">
+          {rows.map((x, i) => {
+            const profit = (Number(x.sellPer1000) || 0) - (Number(x.costPer1000) || 0);
+            const has = x.sellPer1000 !== '' && x.costPer1000 !== '';
+            return (
+              <li key={x.key} className="animate-rise grid grid-cols-2 items-start gap-3 rounded-2xl bg-raised/50 p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_6rem_2.25rem] sm:bg-transparent sm:p-0">
+                <Input id={`vc-name-${i}`} className="col-span-2 sm:col-span-1" aria-label="Quality" placeholder="e.g. Matte 350 gsm, both sides"
+                  value={x.name} onChange={set(x.key, 'name')} error={errors[x.key]} />
+                <Input id={`vc-cost-${i}`} aria-label="Our cost per 1000" placeholder="Our cost" type="number" min="0" step="any" value={x.costPer1000} onChange={set(x.key, 'costPer1000')} />
+                <Input id={`vc-sell-${i}`} aria-label="Selling rate per 1000" placeholder="Selling rate" type="number" min="0" step="any" value={x.sellPer1000} onChange={set(x.key, 'sellPer1000')} />
+                <p className={`flex h-11 items-center text-sm tabular-nums sm:justify-end ${!has ? 'text-fg-3' : profit >= 0 ? 'text-pos' : 'text-neg'}`}>
+                  {has ? `${money(profit)}${Number(x.sellPer1000) ? ` · ${Math.round((profit / Number(x.sellPer1000)) * 100)}%` : ''}` : '—'}
+                </p>
+                <Button size="icon" variant="ghost" className="mt-1" onClick={() => remove(x)} aria-label={`Remove ${x.name || 'this quality'}`}><Trash2 {...ICON} /></Button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button icon={Plus} onClick={() => setRows((list2) => [...list2, vcRow()])}>Add quality</Button>
+          <span className="flex-1" />
+          {changed && <span className="text-xs text-fg-3">Not saved yet</span>}
+          <Button type="submit" variant="primary" disabled={saving || !changed}>{saving ? 'Saving…' : 'Save'}</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
 // ---------- upload (new list or update a list) ----------
 function Upload({ kind, book, list, onDone, onCancel }) {
   const [text, setText] = useState('');
@@ -370,6 +443,7 @@ export default function Rates() {
         <div className="space-y-6">
           <FlexRates flex={rates.flex} onSaved={r.reload} />
           <CardPrinting cards={rates.cards} onSaved={r.reload} />
+          <VisitingCards list={rates.visitingCards} onSaved={r.reload} />
           <Books books={rates.books} reload={r.reload} />
         </div>
       )}

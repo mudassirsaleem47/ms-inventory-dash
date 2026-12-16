@@ -2,7 +2,8 @@
 // flow, payments and history.
 import { confirm } from '../lib/confirm.js';
 import { useState } from 'react';
-import { Download, PencilLine, Phone, Trash2 } from 'lucide-react';
+import { FileText, PencilLine, Phone, Trash2 } from 'lucide-react';
+import BillPreview from './BillPreview.jsx';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import Leader from './Leader.jsx';
@@ -11,7 +12,7 @@ import { Avatar, Button, Drawer, ICON } from './ui.jsx';
 import { ErrorState, Input, Loading, OrderStatus, Select } from './forms.jsx';
 import { api, useApi } from '../lib/api.js';
 import { NEXT_STATUSES, PAYMENT_METHODS, METHOD_LABEL, STATUS } from '../lib/shop.js';
-import { download, dueLabel, fmtDate, fmtDateTime, money, receiptText } from '../lib/format.js';
+import { dueLabel, fmtDate, fmtDateTime, money } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import { play } from '../lib/sound.js';
 
@@ -63,6 +64,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
   const [payError, setPayError] = useState('');
   const { can } = useAuth();
   const navigate = useNavigate();
+  const [bill, setBill] = useState(false);
 
   const order = data?.order;
   const payments = data?.payments || [];
@@ -125,17 +127,6 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
     }
   };
 
-  const slip = () => {
-    const lines = [
-      ['Customer', order.customer?.name], ['Phone', order.customer?.phone || '—'], ['Order date', fmtDate(order.createdAt)],
-      ['Due', fmtDate(order.dueDate)], null,
-      ...order.items.map((it) => [`${it.productName}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${it.quantity}`, money(it.total)]),
-      null, ['Total', money(order.total)], ['Paid', money(order.paid)], ['Balance', money(order.balance)],
-    ];
-    download(`${order.orderNo}.txt`, receiptText(`MS Printers · Order ${order.orderNo}`, lines), 'text/plain;charset=utf-8');
-    toast(`Slip for ${order.orderNo} saved`);
-  };
-
   const next = order ? NEXT_STATUSES[order.status] || [] : [];
   const forward = next.filter((s) => s !== 'cancelled');
   const canCancel = next.includes('cancelled');
@@ -146,7 +137,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
         {can('owner') && <Button variant="danger" icon={Trash2} disabled={busy} onClick={remove} className="mr-auto">Delete</Button>}
         <Button variant="ghost" onClick={onClose}>Close</Button>
         <Button icon={PencilLine} onClick={() => navigate(`/orders/${order._id}/edit`)}>Edit</Button>
-        <Button icon={Download} onClick={slip}>Order slip</Button>
+        <Button variant="primary" icon={FileText} onClick={() => setBill(true)}>Bill</Button>
       </>}>
       {loading && !order && <Loading />}
       {error && <ErrorState error={error} onRetry={reload} />}
@@ -268,6 +259,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
           </ol>
         </>
       )}
+      {bill && order && <BillPreview order={order} payments={payments} onClose={() => setBill(false)} />}
     </Drawer>
   );
 }

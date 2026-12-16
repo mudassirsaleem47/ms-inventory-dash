@@ -65,6 +65,7 @@ ratesRouter.get('/', async (_req, res) => {
     rates: {
       flex: { costRate: r.flexCostRate, sellRate: r.flexSellRate },
       cards: { printCostPer100: r.cardPrintCostPer100 },
+      visitingCards: r.visitingCards,
       books: books.map((b) => {
         const own = lists.filter((l) => String(l.book) === String(b._id));
         return { ...b.toJSON(), current: own[0] || null, lists: own };
@@ -77,13 +78,26 @@ ratesRouter.put('/', canEdit, async (req, res) => {
   const body = parse(z.object({
     flex: z.object({ costRate: z.number().min(0).optional(), sellRate: z.number().min(0).optional() }).optional(),
     cards: z.object({ printCostPer100: z.number().min(0).optional() }).optional(),
+    // the whole list of visiting card qualities, in order; rows left out are removed
+    visitingCards: z.array(z.object({
+      _id: z.string().optional(),
+      name: z.string().trim().min(1, 'Enter the quality name').max(80),
+      costPer1000: z.number().min(0),
+      sellPer1000: z.number().min(0),
+    })).max(100).optional(),
   }), req.body);
   const r = await getShopRates();
   if (body.flex?.costRate !== undefined) r.flexCostRate = body.flex.costRate;
   if (body.flex?.sellRate !== undefined) r.flexSellRate = body.flex.sellRate;
   if (body.cards?.printCostPer100 !== undefined) r.cardPrintCostPer100 = body.cards.printCostPer100;
+  if (body.visitingCards) {
+    const names = body.visitingCards.map((v) => v.name.toLowerCase());
+    const twice = names.find((n, i) => names.indexOf(n) !== i);
+    if (twice) throw new HttpError(400, `"${body.visitingCards.find((v) => v.name.toLowerCase() === twice).name}" is listed twice`);
+    r.visitingCards = body.visitingCards.map(({ _id, ...v }) => (_id && isId(_id) ? { _id, ...v } : v));
+  }
   await r.save();
-  res.json({ flex: { costRate: r.flexCostRate, sellRate: r.flexSellRate }, cards: { printCostPer100: r.cardPrintCostPer100 } });
+  res.json({ flex: { costRate: r.flexCostRate, sellRate: r.flexSellRate }, cards: { printCostPer100: r.cardPrintCostPer100 }, visitingCards: r.visitingCards });
 });
 
 // ---- books ----

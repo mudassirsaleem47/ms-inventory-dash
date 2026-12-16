@@ -80,6 +80,7 @@ const DESCRIBE = {
     const parts = [];
     if (req.body.flex) parts.push(`flex: cost ${req.body.flex.costRate ?? '-'}, selling ${req.body.flex.sellRate ?? '-'} per sq ft`);
     if (req.body.cards) parts.push(`card printing cost ${rs(req.body.cards.printCostPer100)} per 100`);
+    if (req.body.visitingCards) parts.push(`visiting cards: ${req.body.visitingCards.map((v) => `${v.name} ${rs(v.sellPer1000)}/1000`).join(', ') || 'all removed'}`);
     return { area: 'rates', action: 'rates.shop', summary: `Changed rates: ${parts.join('; ')}` };
   },
   'POST /api/rates/books': (req, b) => ({ area: 'rates', action: 'rates.book', summary: `Added card book ${b.book.name}`, ref: b.book.name, target: b.book._id }),

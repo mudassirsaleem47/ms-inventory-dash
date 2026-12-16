@@ -109,11 +109,11 @@ export default function Activity() {
       </PageHeader>
 
       <Card flush>
-        <div className="flex flex-wrap items-end gap-3 p-6 pb-4">
+        <div className="flex flex-wrap items-center gap-3 p-6 pb-4">
           <Segmented label="Period" value={period} onChange={setPeriod} options={PERIODS} />
-          <Select id="act-user" className="w-44" value={user} onChange={(e) => setUser(e.target.value)} aria-label="Who"
+          <Select id="act-user" size="sm" className="w-48" value={user} onChange={(e) => setUser(e.target.value)} aria-label="Who"
             placeholder="Everyone" options={users.map((u) => [u.id, `${u.name} (${ROLE[u.role] || u.role})`])} />
-          <Select id="act-area" className="w-40" value={area} onChange={(e) => setArea(e.target.value)} aria-label="What"
+          <Select id="act-area" size="sm" className="w-40" value={area} onChange={(e) => setArea(e.target.value)} aria-label="What"
             placeholder="Everything" options={Object.entries(AREA).map(([k, v]) => [k, v.label])} />
           <SearchInput value={q} onChange={setQ} placeholder="Order no, customer, design…" className="ml-auto w-full sm:w-64" />
         </div>

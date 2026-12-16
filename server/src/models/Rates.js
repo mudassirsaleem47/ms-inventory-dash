@@ -1,6 +1,7 @@
 // The shop's saved rates, used by the calculators on every computer:
 // - ShopRates (one document): flex cost / selling rate per sq ft, and what printing wedding
-//   cards costs the shop per 100 cards (for the card calculator's profit)
+//   cards costs the shop per 100 cards (for the card calculator's profit), and visiting card
+//   qualities with their cost and selling rate per 1000 cards
 // - CardBook: a wedding card sample book from one company (e.g. Nadeem Shafiq), with a
 //   default extra-inner rate for designs that don't list their own
 // - RateList: one rate list of a book for a month. Companies send new lists every month or
@@ -9,12 +10,23 @@
 //   (the list's PCS column), and the price of each extra inner piece.
 import mongoose from 'mongoose';
 
+// One visiting card quality, e.g. "Matte 350 gsm, both sides", priced per 1000 cards
+const visitingCardSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    costPer1000: { type: Number, min: 0, default: 0 },
+    sellPer1000: { type: Number, min: 0, default: 0 },
+  },
+  { _id: true },
+);
+
 const shopRatesSchema = new mongoose.Schema(
   {
     _id: { type: String, default: 'shop' },
     flexCostRate: { type: Number, min: 0, default: 0 },
     flexSellRate: { type: Number, min: 0, default: 0 },
     cardPrintCostPer100: { type: Number, min: 0, default: 0 },
+    visitingCards: [visitingCardSchema],
   },
   { timestamps: true },
 );

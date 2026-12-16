@@ -46,7 +46,7 @@ const orderBody = z.object({
   files: z.array(filePath).max(50).optional(),
 });
 
-const populate = (q) => q.populate('customer', 'name phone organization type').populate('createdBy', 'name')
+const populate = (q) => q.populate('customer', 'name phone organization type address city').populate('createdBy', 'name')
   .populate('statusHistory.by', 'name').populate('files.addedBy', 'name');
 
 ordersRouter.get('/', async (req, res) => {

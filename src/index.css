@@ -222,7 +222,8 @@
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
-input:focus-visible {
+input:focus-visible,
+.own-focus:focus-visible { /* controls that draw their own focus ring */
   outline: none;
 }
 
@@ -427,3 +428,7 @@ input:focus-visible {
     animation: none !important;
   }
 }
+
+/* Date picker: the month slides in from the side you moved to */
+@keyframes cal-next { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes cal-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }

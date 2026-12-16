@@ -420,3 +420,33 @@ test('orders can be edited: customer, details and items until printing', async (
   assert.equal((await api('PATCH', `/orders/${o._id}`, { items: mk(300, 45) })).status, 409);
   assert.equal((await api('PATCH', `/orders/${o._id}`, { notes: 'Still editable' })).status, 200);
 });
+
+test('rates: visiting card qualities per 1000 cards', async () => {
+  let r = await api('PUT', '/rates', { visitingCards: [
+    { name: 'Matte 350 gsm, one side', costPer1000: 900, sellPer1000: 1500 },
+    { name: 'Glossy UV, both sides', costPer1000: 1800, sellPer1000: 3000 },
+  ] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.visitingCards.length, 2);
+  const keepId = r.body.visitingCards[1]._id;
+
+  // Edit one, drop the other; the kept row keeps its id
+  r = await api('PUT', '/rates', { visitingCards: [{ _id: keepId, name: 'Glossy UV, both sides', costPer1000: 1800, sellPer1000: 3200 }] });
+  assert.equal(r.status, 200);
+  const got = (await api('GET', '/rates')).body.rates.visitingCards;
+  assert.deepEqual(got.map((v) => [v._id, v.sellPer1000]), [[keepId, 3200]]);
+
+  assert.equal((await api('PUT', '/rates', { visitingCards: [{ name: 'A', costPer1000: 1, sellPer1000: 2 }, { name: 'a', costPer1000: 1, sellPer1000: 2 }] })).status, 400);
+  assert.equal((await api('PUT', '/rates', { visitingCards: [] }, staffToken)).status, 403);
+  // flex and card rates are untouched by a visiting card save
+  assert.equal((await api('GET', '/rates')).body.rates.cards.printCostPer100, 250);
+});
+
+test('activity log: only the owner can read it, not a manager or staff', async () => {
+  const made = await api('POST', '/users', { name: 'Shop Manager', email: 'manager@msprinter.test', password: 'manager-pass-123', role: 'manager' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const managerToken = (await api('POST', '/auth/login', { email: 'manager@msprinter.test', password: 'manager-pass-123' }, null)).body.token;
+  assert.equal((await api('GET', '/activity', null, managerToken)).status, 403);
+  assert.equal((await api('GET', '/activity', null, staffToken)).status, 403);
+  assert.equal((await api('GET', '/activity')).status, 200);
+});
