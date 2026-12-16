@@ -3,7 +3,7 @@
 // design and the couple's details, a shield for the recipient and award…).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
+import { ChevronDown, Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
 import { Avatar, Button, Card, CardHead, ICON, PageHeader, Segmented } from '../components/ui.jsx';
 import { ErrorState, Input, Loading, Select, Textarea } from '../components/forms.jsx';
@@ -24,8 +24,23 @@ const newItem = () => ({ key: ++itemSeq, productType: '', inventoryCode: '', qua
 // ---------- Customer ----------
 function CustomerPicker({ value, onChange, errors }) {
   const [q, setQ] = useState('');
-  const term = useDebounced(q, 250);
-  const found = useApi('/customers', { q: term, limit: 6 }, { enabled: term.length > 0 && !value.id && !value.isNew });
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const box = useRef(null);
+  const listRef = useRef(null);
+  const term = useDebounced(q, 200);
+  // All customers, latest first; typing narrows it down
+  const found = useApi('/customers', { q: term || undefined, limit: 100 }, { enabled: open && !value.id && !value.isNew });
+  useEffect(() => setActive(0), [term]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, [open]);
+  useEffect(() => {
+    if (open) listRef.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
 
   if (value.id) {
     return (
@@ -56,31 +71,63 @@ function CustomerPicker({ value, onChange, errors }) {
   }
 
   const results = found.data?.customers || [];
+  const total = found.data?.total ?? 0;
+  const choose = (c) => { setOpen(false); setQ(''); onChange({ id: c._id, name: c.name, phone: c.phone, organization: c.organization }); };
+  const addNew = () => { setOpen(false); onChange({ isNew: true, name: q.trim(), type: 'individual' }); };
+  const count = results.length + 1; // + "New customer"
+  const onKey = (e) => {
+    if (!open && ['ArrowDown', 'Enter'].includes(e.key)) { e.preventDefault(); setOpen(true); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(count - 1, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (active < results.length) choose(results[active]); else addNew(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+  };
+
   return (
-    <div>
+    <div ref={box} className="relative">
       <div className="relative">
-        <Search {...ICON} className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-fg-3" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, phone or school"
-          aria-label="Search customers"
-          className="h-11 w-full rounded-2xl border border-line-strong bg-surface pr-4 pl-10 text-sm outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:ring-[3px] focus:ring-ring" />
+        <Search {...ICON} className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-fg-3" />
+        <input value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onKeyDown={onKey}
+          placeholder="Choose a customer, or type a name, phone or school" aria-label="Customer"
+          role="combobox" aria-expanded={open} aria-controls="customer-list" aria-autocomplete="list"
+          className={`h-11 w-full rounded-2xl border bg-surface pr-10 pl-10 text-sm outline-none transition-[border-color,box-shadow] duration-150 focus:border-accent focus:ring-[3px] focus:ring-ring ${errors.customer ? 'border-neg' : 'border-line-strong'}`} />
+        <button type="button" tabIndex={-1} onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close the customer list' : 'Show all customers'}
+          className="absolute top-1/2 right-2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-fg-3 hover:text-fg">
+          <ChevronDown {...ICON} className={`size-4 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        </button>
       </div>
       {errors.customer && <p className="mt-1.5 text-xs text-neg">{errors.customer}</p>}
-      {term && (
-        <ul className="mt-2 overflow-hidden rounded-2xl bg-raised/60">
-          {results.map((c) => (
-            <li key={c._id}>
-              <button type="button" onClick={() => onChange({ id: c._id, name: c.name, phone: c.phone, organization: c.organization })}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm transition-colors duration-150 hover:bg-raised">
+
+      {open && (
+        <div className="glass-edge material-thick absolute inset-x-0 top-full z-30 mt-2 origin-top animate-menu overflow-hidden rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
+          <ul ref={listRef} id="customer-list" role="listbox" className="max-h-80 overflow-y-auto overscroll-contain p-1.5">
+            {found.loading && !found.data && <li className="px-3 py-3 text-sm text-fg-2">Loading customers…</li>}
+            {results.map((c, i) => (
+              <li key={c._id} data-i={i} role="option" aria-selected={i === active}
+                onPointerEnter={() => setActive(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(c)}
+                className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors duration-100 ${i === active ? 'bg-raised' : ''}`}>
                 <Avatar name={c.name} />
-                <span className="min-w-0 flex-1"><span className="block font-medium">{c.name}</span>
-                  <span className="block truncate text-xs text-fg-3">{[c.organization, c.phone].filter(Boolean).join(' · ')}</span></span>
-              </button>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{c.name}</span>
+                  <span className="block truncate text-xs text-fg-3">{[c.organization, c.phone].filter(Boolean).join(' · ') || 'No phone saved'}</span>
+                </span>
+              </li>
+            ))}
+            {found.data && results.length === 0 && (
+              <li className="px-3 py-3 text-sm text-fg-2">{term ? `No customer found for “${term}”` : 'No customers yet'}</li>
+            )}
+            <li data-i={results.length} role="option" aria-selected={active === results.length}
+              onPointerEnter={() => setActive(results.length)} onPointerDown={(e) => e.preventDefault()} onClick={addNew}
+              className={`mt-1 flex cursor-pointer items-center gap-3 rounded-xl border-t border-line px-3 py-2.5 text-sm font-medium text-accent transition-colors duration-100 ${active === results.length ? 'bg-accent/8' : ''}`}>
+              <span className="grid size-7 place-items-center rounded-full bg-accent/10"><UserPlus className="size-4" strokeWidth={1.75} /></span>
+              {q.trim() ? `New customer “${q.trim()}”` : 'New customer'}
             </li>
-          ))}
-          {!found.loading && results.length === 0 && <li className="px-4 py-3 text-sm text-fg-2">No customer found for “{term}”</li>}
-        </ul>
+          </ul>
+          {total > results.length && (
+            <p className="border-t border-line px-4 py-2 text-xs text-fg-3">Showing {results.length} of {total}. Type to find others.</p>
+          )}
+        </div>
       )}
-      <Button className="mt-3" icon={UserPlus} onClick={() => onChange({ isNew: true, name: q, type: 'individual' })}>New customer</Button>
     </div>
   );
 }
@@ -353,7 +400,7 @@ function OrderForm({ order }) {
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-6">
-          <Card>
+          <Card className="relative z-20"> {/* above the cards below, so the customer list can open over them */}
             <CardHead title="Customer" />
             <div className="mt-4"><CustomerPicker value={customer} onChange={setCustomer} errors={errors} /></div>
           </Card>
