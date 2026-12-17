@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Phone, Trash2, UserPlus } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
-import { MorphButton, MorphModal } from '../components/MorphModal.jsx';
 import { Avatar, Button, Card, Drawer, EmptyRow, ICON, PageHeader, Pagination, SearchInput, Segmented, TD, TR, Table, Th } from '../components/ui.jsx';
 import { ErrorState, Input, Loading, OrderStatus, Select, Textarea } from '../components/forms.jsx';
 import { api, useApi, useDebounced } from '../lib/api.js';
@@ -173,7 +172,7 @@ export default function Customers() {
       if (editOf) {
         api(`/customers/${editOf}`).then((d) => setPanel({ mode: 'edit', customer: d.customer, draftId: draft }))
           .catch(() => { discardDraft(draft); toast('That customer no longer exists', { tone: 'error' }); });
-      } else setPanel({ mode: 'new', draftId: draft, morph: false }); // grows out of its bubble instead
+      } else setPanel({ mode: 'new', draftId: draft });
     }
   }, [params, setParams]);
 
@@ -186,7 +185,7 @@ export default function Customers() {
   return (
     <>
       <PageHeader title="Customers" meta={list.data ? `${list.data.total} customers` : 'People, schools and businesses who order from you'}>
-        <MorphButton id="new-customer" open={panel?.mode === 'new'} icon={UserPlus} onOpen={() => setPanel({ mode: 'new', draftId: newDraftId('customer'), morph: true })}>New customer</MorphButton>
+        <Button variant="primary" icon={UserPlus} onClick={() => setPanel({ mode: 'new', draftId: newDraftId('customer') })}>New customer</Button>
       </PageHeader>
 
       <Card flush>
@@ -217,19 +216,13 @@ export default function Customers() {
         {list.data && <Pagination page={page} pageSize={PAGE} total={list.data.total} onPage={setPage} />}
       </Card>
 
-      {/* New customer: the button grows into this modal */}
-      <MorphModal id="new-customer" open={panel?.mode === 'new'} onClose={close} title="New customer" morph={panel?.morph !== false}
-        face={<><UserPlus {...ICON} /> New customer</>}>
-        {panel?.mode === 'new' && <CustomerForm key={panel.draftId} draftId={panel.draftId} onSaved={saved} onCancel={close} />}
-      </MorphModal>
-
-      <Drawer open={!!panel && panel.mode !== 'new'} onClose={close}
-        title={panel?.mode === 'edit' ? 'Edit customer' : 'Customer'}>
+      <Drawer open={!!panel} onClose={close}
+        title={panel?.mode === 'new' ? 'New customer' : panel?.mode === 'edit' ? 'Edit customer' : 'Customer'}>
         {panel?.mode === 'view' && <CustomerDetail key={panel.id} id={panel.id} onDeleted={() => { close(); list.reload(); }} onEdit={async () => {
           const d = await api(`/customers/${panel.id}`);
           setPanel({ mode: 'edit', customer: d.customer, draftId: `customer-edit-${d.customer._id}` });
         }} />}
-        {panel?.mode === 'edit' && (
+        {(panel?.mode === 'new' || panel?.mode === 'edit') && (
           <CustomerForm key={panel.draftId} draftId={panel.draftId} initial={panel.customer} onSaved={saved} onCancel={close} />
         )}
       </Drawer>

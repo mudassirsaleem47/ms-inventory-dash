@@ -9,6 +9,8 @@ import { Avatar, Button, Card, CardHead, ICON, PageHeader, Segmented } from '../
 import { ErrorState, Input, Loading, Select, Textarea } from '../components/forms.jsx';
 import SpecField, { groupFields } from '../components/SpecField.jsx';
 import LinkedFiles from '../components/LinkedFiles.jsx';
+import { MorphModal } from '../components/MorphModal.jsx';
+import { motion } from 'motion/react';
 import { fileNameOf } from '../lib/fileHelper.js';
 import { api, useApi, useDebounced } from '../lib/api.js';
 import { CUSTOMER_TYPES, PAYMENT_METHODS } from '../lib/shop.js';
@@ -22,19 +24,65 @@ let itemSeq = 0;
 const newItem = () => ({ key: ++itemSeq, productType: '', inventoryCode: '', quantity: '', unitPrice: '', description: '', specs: {} });
 
 // ---------- Customer ----------
+const NEW_CUSTOMER_ID = 'order-new-customer';
+const NEW_CUSTOMER_FACE = 'flex items-center gap-3';
+
+// The "New customer" row grows into this modal. Saving adds the customer right away and
+// picks them for this order.
+function NewCustomerForm({ name, onSaved, onCancel }) {
+  const [f, setF] = useState({ name, phone: '', whatsapp: '', type: 'individual', organization: '', city: '' });
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined, form: undefined })); };
+  const save = async (e) => {
+    e.preventDefault();
+    e.stopPropagation(); // not the order form around it
+    if (f.name.trim().length < 2) { setErrors({ name: 'Enter the customer name' }); play('error'); return; }
+    setSaving(true);
+    try {
+      const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+      const d = await api('/customers', { method: 'POST', body });
+      toast(`${d.customer.name} added`);
+      onSaved(d.customer);
+    } catch (err) {
+      setErrors({ ...err.fieldErrors, form: err.message });
+      play('error');
+      setSaving(false);
+    }
+  };
+  return (
+    <form onSubmit={save} noValidate className="space-y-4">
+      {errors.form && <p className="rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{errors.form}</p>}
+      <Input id="nc-name" label="Name" required value={f.name} onChange={set('name')} error={errors.name} autoFocus />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input id="nc-phone" label="Phone" type="tel" placeholder="0300-1234567" value={f.phone} onChange={set('phone')} />
+        <Input id="nc-wa" label="WhatsApp" type="tel" value={f.whatsapp} onChange={set('whatsapp')} />
+        <Select id="nc-type" label="Type" options={CUSTOMER_TYPES} value={f.type} onChange={set('type')} />
+        <Input id="nc-org" label="School / business" value={f.organization} onChange={set('organization')} />
+        <Input id="nc-city" className="sm:col-span-2" label="City" value={f.city} onChange={set('city')} />
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={saving} data-sound="none">{saving ? 'Saving…' : 'Add customer'}</Button>
+      </div>
+    </form>
+  );
+}
+
 function CustomerPicker({ value, onChange, errors }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [adding, setAdding] = useState(null); // the typed name, while the New customer modal is open
   const box = useRef(null);
   const listRef = useRef(null);
   const term = useDebounced(q, 200);
   // All customers, latest first; typing narrows it down
   const found = useApi('/customers', { q: term || undefined, limit: 100 }, { enabled: open && !value.id && !value.isNew });
-  useEffect(() => setActive(0), [term]);
+  useEffect(() => setActive(term ? 1 : 0), [term]); // typing: the first match, ready for Enter
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    const onDown = (e) => { if (!box.current?.contains(e.target) && !e.target.closest?.('[role=dialog]')) setOpen(false); };
     window.addEventListener('pointerdown', onDown, true);
     return () => window.removeEventListener('pointerdown', onDown, true);
   }, [open]);
@@ -42,8 +90,20 @@ function CustomerPicker({ value, onChange, errors }) {
     if (open) listRef.current?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [open, active]);
 
+  const choose = (c) => { setOpen(false); setQ(''); onChange({ id: c._id, name: c.name, phone: c.phone, organization: c.organization }); };
+  // Rendered in every state, so it can still animate away after the new customer is picked
+  const modal = (<MorphModal id={NEW_CUSTOMER_ID} open={adding !== null} title="New customer" faceVariant="row"
+      face={<span className={NEW_CUSTOMER_FACE}><span className="grid size-7 place-items-center rounded-full bg-accent/10"><UserPlus className="size-4" strokeWidth={1.75} /></span>New customer</span>}
+      onClose={() => { setAdding(null); setOpen(true); }}>
+      {adding !== null && (
+        <NewCustomerForm name={adding} onCancel={() => { setAdding(null); setOpen(true); }}
+          onSaved={(c) => { setAdding(null); choose(c); }} />
+      )}
+    </MorphModal>);
+
   if (value.id) {
     return (
+      <>
       <div className="flex items-center gap-3 rounded-2xl bg-raised/60 p-3">
         <Avatar name={value.name} className="size-10" />
         <div className="min-w-0 flex-1">
@@ -52,6 +112,8 @@ function CustomerPicker({ value, onChange, errors }) {
         </div>
         <Button size="icon" variant="ghost" onClick={() => onChange({})} aria-label="Change customer"><X {...ICON} /></Button>
       </div>
+      {modal}
+      </>
     );
   }
 
@@ -72,18 +134,18 @@ function CustomerPicker({ value, onChange, errors }) {
 
   const results = found.data?.customers || [];
   const total = found.data?.total ?? 0;
-  const choose = (c) => { setOpen(false); setQ(''); onChange({ id: c._id, name: c.name, phone: c.phone, organization: c.organization }); };
-  const addNew = () => { setOpen(false); onChange({ isNew: true, name: q.trim(), type: 'individual' }); };
-  const count = results.length + 1; // + "New customer"
+  const addNew = () => { setAdding(q.trim()); setOpen(false); };
+  const count = results.length + 1; // "New customer" first, then the customers
   const onKey = (e) => {
     if (!open && ['ArrowDown', 'Enter'].includes(e.key)) { e.preventDefault(); setOpen(true); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(count - 1, i + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(0, i - 1)); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (active < results.length) choose(results[active]); else addNew(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (active === 0) addNew(); else if (results[active - 1]) choose(results[active - 1]); }
     else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
   };
 
   return (
+    <>
     <div ref={box} className="relative">
       <div className="relative">
         <Search {...ICON} className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-fg-3" />
@@ -101,8 +163,18 @@ function CustomerPicker({ value, onChange, errors }) {
       {open && (
         <div className="glass-edge material-thick absolute inset-x-0 top-full z-30 mt-2 origin-top animate-menu overflow-hidden rounded-2xl shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
           <ul ref={listRef} id="customer-list" role="listbox" className="max-h-80 overflow-y-auto overscroll-contain p-1.5">
+            {!adding && (
+              <motion.li layoutId={NEW_CUSTOMER_ID} style={{ borderRadius: 12 }} data-i={0} role="option" aria-selected={active === 0}
+                onPointerEnter={() => setActive(0)} onPointerDown={(e) => e.preventDefault()} onClick={addNew}
+                className={`sticky top-0 z-10 mb-1 flex cursor-pointer items-center gap-3 border-b border-line px-3 py-2.5 text-sm font-medium text-accent ${active === 0 ? 'bg-[color-mix(in_oklab,var(--accent)_8%,var(--surface))]' : 'bg-surface'}`}>
+                <motion.span layout="position" className={NEW_CUSTOMER_FACE}>
+                  <span className="grid size-7 place-items-center rounded-full bg-accent/10"><UserPlus className="size-4" strokeWidth={1.75} /></span>
+                  {q.trim() ? `New customer “${q.trim()}”` : 'New customer'}
+                </motion.span>
+              </motion.li>
+            )}
             {found.loading && !found.data && <li className="px-3 py-3 text-sm text-fg-2">Loading customers…</li>}
-            {results.map((c, i) => (
+            {results.map((c, idx) => { const i = idx + 1; return (
               <li key={c._id} data-i={i} role="option" aria-selected={i === active}
                 onPointerEnter={() => setActive(i)} onPointerDown={(e) => e.preventDefault()} onClick={() => choose(c)}
                 className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors duration-100 ${i === active ? 'bg-raised' : ''}`}>
@@ -112,16 +184,10 @@ function CustomerPicker({ value, onChange, errors }) {
                   <span className="block truncate text-xs text-fg-3">{[c.organization, c.phone].filter(Boolean).join(' · ') || 'No phone saved'}</span>
                 </span>
               </li>
-            ))}
+            ); })}
             {found.data && results.length === 0 && (
               <li className="px-3 py-3 text-sm text-fg-2">{term ? `No customer found for “${term}”` : 'No customers yet'}</li>
             )}
-            <li data-i={results.length} role="option" aria-selected={active === results.length}
-              onPointerEnter={() => setActive(results.length)} onPointerDown={(e) => e.preventDefault()} onClick={addNew}
-              className={`mt-1 flex cursor-pointer items-center gap-3 rounded-xl border-t border-line px-3 py-2.5 text-sm font-medium text-accent transition-colors duration-100 ${active === results.length ? 'bg-accent/8' : ''}`}>
-              <span className="grid size-7 place-items-center rounded-full bg-accent/10"><UserPlus className="size-4" strokeWidth={1.75} /></span>
-              {q.trim() ? `New customer “${q.trim()}”` : 'New customer'}
-            </li>
           </ul>
           {total > results.length && (
             <p className="border-t border-line px-4 py-2 text-xs text-fg-3">Showing {results.length} of {total}. Type to find others.</p>
@@ -129,6 +195,8 @@ function CustomerPicker({ value, onChange, errors }) {
         </div>
       )}
     </div>
+    {modal}
+    </>
   );
 }
 

@@ -16,6 +16,7 @@ export const MORPH = { type: 'spring', stiffness: 380, damping: 32, mass: 0.9 };
 const FACE = {
   primary: 'bg-btn font-medium text-btn-fg hover:bg-btn-hover',
   secondary: 'bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.06)] hover:bg-raised dark:bg-raised dark:shadow-none dark:hover:bg-[#2a2a2d]',
+  row: 'bg-surface font-medium text-accent', // a list row (e.g. "New customer" in a dropdown)
 };
 
 export function MorphButton({ id, open, onOpen, icon: Icon, variant = 'primary', className = '', children }) {
@@ -58,7 +59,7 @@ function Sheet({ id, onClose, title, face, faceVariant, morph, width, children }
   }, [onClose]);
 
   const shell = morph
-    ? { layoutId: id, transition: MORPH, style: { borderRadius: 26 } }
+    ? { layoutId: id, transition: MORPH, style: { borderRadius: 26 }, exit: { opacity: 0, scale: 0.96, transition: { duration: 0.18 } } }
     : { ...SHEET, style: { borderRadius: 26 } };
 
   return (
@@ -68,7 +69,7 @@ function Sheet({ id, onClose, title, face, faceVariant, morph, width, children }
         className={`glass-edge relative flex max-h-[92vh] w-full ${width} flex-col overflow-hidden bg-surface`}>
         {morph && face && (
           <motion.span aria-hidden layout="position"
-            className={`pointer-events-none absolute inset-0 z-10 flex items-start justify-center gap-2 pt-2 text-sm ${FACE[faceVariant]}`}
+            className={`pointer-events-none absolute inset-0 z-10 flex items-start gap-2 text-sm ${faceVariant === 'row' ? 'justify-start px-3 pt-2.5' : 'justify-center pt-2'} ${FACE[faceVariant]}`}
             initial={{ opacity: 1 }} animate={{ opacity: 0, transition: { duration: 0.22, delay: 0.04 } }} exit={{ opacity: 1, transition: { duration: 0.16, delay: 0.08 } }}>
             {face}
           </motion.span>
