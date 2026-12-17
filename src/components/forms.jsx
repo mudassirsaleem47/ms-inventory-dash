@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, Check as CheckIcon, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, LoaderCircle, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ICON } from './ui.jsx';
+import { SNAP, menu } from '../lib/motion.js';
 import { STATUS } from '../lib/shop.js';
 
 const control = (error) =>
@@ -136,14 +138,16 @@ export function Select({ id, label, required, hint, error, className = '', optio
             : `h-11 pr-10 ${control(error)} focus-visible:border-accent focus-visible:ring-[3px] ${open ? 'border-accent ring-[3px] ring-ring' : ''}`}`}>
           <span className={`truncate ${!selected || selected[0] === '' ? 'text-fg-3' : ''}`}>{selected ? selected[1] : placeholder ?? ''}</span>
         </button>
-        <ChevronDown {...ICON} className={`pointer-events-none absolute top-1/2 ${sm ? 'right-3' : 'right-3.5'} size-4 -translate-y-1/2 text-fg-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown {...ICON} className={`pointer-events-none absolute top-1/2 ${sm ? 'right-3' : 'right-3.5'} size-4 -translate-y-1/2 text-fg-3 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${open ? 'rotate-180' : ''}`} />
         {name && <input type="hidden" name={name} value={current} />}
       </div>
       <Err error={error} />
-      {open && pos && createPortal(
-        <ul ref={list} id={listId} role="listbox" aria-labelledby={id} tabIndex={-1}
+      {createPortal(
+        <AnimatePresence>
+        {open && pos && (
+        <motion.ul key="list" {...menu(pos.up)} ref={list} id={listId} role="listbox" aria-labelledby={id} tabIndex={-1}
           style={{ position: 'fixed', left: pos.left, minWidth: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxHeight }}
-          className={`own-focus glass-edge material-thick z-[80] max-w-[min(24rem,calc(100vw-1.5rem))] animate-menu overflow-y-auto overscroll-contain rounded-2xl p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)] ${pos.up ? 'origin-bottom' : 'origin-top'}`}>
+          className={`own-focus glass-edge z-[80] max-w-[min(24rem,calc(100vw-1.5rem))] overflow-y-auto bg-surface overscroll-contain rounded-2xl p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)] ${pos.up ? 'origin-bottom' : 'origin-top'}`}>
           {opts.map(([v, l], i) => {
             const isSel = v === current;
             return (
@@ -156,7 +160,9 @@ export function Select({ id, label, required, hint, error, className = '', optio
               </li>
             );
           })}
-        </ul>,
+        </motion.ul>
+        )}
+        </AnimatePresence>,
         document.body,
       )}
     </div>
@@ -295,16 +301,18 @@ export function DateInput({ id, label, required, hint, error, className = '', va
             <X className="size-3.5" strokeWidth={2} />
           </button>
         ) : (
-          <ChevronDown {...ICON} className={`pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-fg-3 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown {...ICON} className={`pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-fg-3 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${open ? 'rotate-180' : ''}`} />
         )}
         {name && <input type="hidden" name={name} value={value || ''} />}
       </div>
       <Err error={error} />
 
-      {open && pos && createPortal(
-        <div ref={pop} id={popId} role="dialog" aria-label={label || 'Choose a date'} tabIndex={-1} onKeyDown={onKey}
+      {createPortal(
+        <AnimatePresence>
+        {open && pos && (
+        <motion.div key="pop" {...menu(pos.up)} ref={pop} id={popId} role="dialog" aria-label={label || 'Choose a date'} tabIndex={-1} onKeyDown={onKey}
           style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}
-          className={`own-focus glass-edge material-thick z-[80] animate-menu rounded-[20px] p-3 shadow-[0_16px_40px_rgba(0,0,0,0.16)] outline-none ${pos.up ? 'origin-bottom-left' : 'origin-top-left'}`}>
+          className={`own-focus glass-edge z-[80] rounded-[20px] bg-surface p-3 shadow-[0_16px_40px_rgba(0,0,0,0.16)] outline-none ${pos.up ? 'origin-bottom-left' : 'origin-top-left'}`}>
           <div className="flex items-center justify-between px-1 pb-2">
             <p className="text-sm font-semibold" aria-live="polite">{MONTHS[view.getMonth()]} {view.getFullYear()}</p>
             <div className="flex gap-1">
@@ -317,8 +325,8 @@ export function DateInput({ id, label, required, hint, error, className = '', va
           <div className="grid grid-cols-7 pb-1 text-center text-[11px] font-medium text-fg-3">
             {WEEK.map((w) => <span key={w} className="py-1">{w}</span>)}
           </div>
-          <div key={`${view.getFullYear()}-${view.getMonth()}`} role="grid" className="grid grid-cols-7 gap-y-0.5"
-            style={dir ? { animation: `${dir > 0 ? 'cal-next' : 'cal-prev'} 260ms cubic-bezier(0.32,0.72,0,1)` } : undefined}>
+          <motion.div key={`${view.getFullYear()}-${view.getMonth()}`} role="grid" className="grid grid-cols-7 gap-y-0.5"
+            initial={dir ? { x: dir * 28, opacity: 0 } : false} animate={{ x: 0, opacity: 1 }} transition={SNAP}>
             {days.map((d) => {
               const inMonth = d.getMonth() === view.getMonth();
               const isSel = sameDay(d, selected);
@@ -337,7 +345,7 @@ export function DateInput({ id, label, required, hint, error, className = '', va
                 </button>
               );
             })}
-          </div>
+          </motion.div>
           <div className="mt-2 flex items-center gap-1.5 border-t border-line pt-2.5">
             {quick.map(([l, d]) => (
               <button key={l} type="button" onClick={() => pick(d)} disabled={blocked(d)}
@@ -347,7 +355,9 @@ export function DateInput({ id, label, required, hint, error, className = '', va
               <button type="button" onClick={() => pick(null)} className="ml-auto h-7 shrink-0 rounded-full px-2 text-xs text-fg-3 hover:text-neg">Clear</button>
             )}
           </div>
-        </div>,
+        </motion.div>
+        )}
+        </AnimatePresence>,
         document.body,
       )}
     </div>
@@ -401,7 +411,10 @@ export function OrderStatus({ status }) {
 export function Loading({ label = 'Loading' }) {
   return (
     <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-3">
-      <LoaderCircle className="size-4 animate-spin" strokeWidth={1.5} /> {label}
+      <motion.span className="grid" animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 0.9, ease: 'linear' }}>
+        <LoaderCircle className="size-4" strokeWidth={1.5} />
+      </motion.span>
+      <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.15 }}>{label}</motion.span>
     </div>
   );
 }

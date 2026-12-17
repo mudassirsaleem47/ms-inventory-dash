@@ -2,7 +2,9 @@
 // click it and the form grows back out of the bubble, filled in where it was left.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { PencilLine, Receipt, ShoppingCart, UserPlus, X } from 'lucide-react';
+import { BOUNCE, menu } from '../lib/motion.js';
 import { discardDraft, openFromBubble, useDrafts } from '../lib/drafts.js';
 import { confirm } from '../lib/confirm.js';
 import { play } from '../lib/sound.js';
@@ -44,15 +46,18 @@ function Bubble({ d, index }) {
   };
 
   return (
-    <div className="relative animate-pop" style={{ animationDelay: `${index * 50}ms` }}
+    <motion.div layout className="relative"
+      initial={{ opacity: 0, scale: 0.4, rotate: -30 }} animate={{ opacity: 1, scale: 1, rotate: 0, transition: { ...BOUNCE, delay: index * 0.05 } }}
+      exit={{ opacity: 0, scale: 0.3, transition: { duration: 0.18 } }}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}>
-      <button ref={ref} type="button" onClick={open} data-sound="none" aria-label={`Continue draft: ${d.title || k.label}`}
-        className="glass-edge material-thick group relative grid size-12 place-items-center rounded-full text-accent transition-transform duration-200 ease-out hover:scale-110 active:scale-95">
+      <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.92 }} transition={BOUNCE} ref={ref} type="button" onClick={open} data-sound="none" aria-label={`Continue draft: ${d.title || k.label}`}
+        className="glass-edge material-thick group relative grid size-12 place-items-center rounded-full text-accent">
         <Icon className="size-5" strokeWidth={1.75} />
         <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-surface bg-gold" aria-hidden />
-      </button>
+      </motion.button>
+      <AnimatePresence>
       {hover && (
-        <div className="glass-edge material-thick absolute right-0 bottom-full mb-3 w-64 origin-bottom-right animate-menu rounded-2xl p-3 text-left">
+        <motion.div {...menu(true)} className="glass-edge absolute right-0 bottom-full mb-3 w-64 origin-bottom-right rounded-2xl bg-surface p-3 text-left">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-semibold text-fg-3">Draft · {k.label}</p>
@@ -64,9 +69,10 @@ function Bubble({ d, index }) {
               <X className="size-4" strokeWidth={1.75} />
             </button>
           </div>
-        </div>
+        </motion.div>
       )}
-    </div>
+      </AnimatePresence>
+    </motion.div>
   );
 }
 
@@ -75,11 +81,10 @@ export default function DraftDock() {
   // re-render once a minute so "left 3 min ago" stays right
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(t); }, []);
-  if (!drafts.length) return null;
   const shown = drafts.slice(0, 5);
   return (
     <div className="fixed right-5 bottom-5 z-30 flex flex-row-reverse items-end gap-2" aria-label="Drafts">
-      {shown.map((d, i) => <Bubble key={d.id} d={d} index={i} />)}
+      <AnimatePresence>{shown.map((d, i) => <Bubble key={d.id} d={d} index={i} />)}</AnimatePresence>
       {drafts.length > shown.length && (
         <span className="glass-edge material-thick grid size-9 place-items-center rounded-full text-xs font-medium text-fg-2">+{drafts.length - shown.length}</span>
       )}

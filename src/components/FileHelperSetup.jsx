@@ -3,6 +3,8 @@
 // the window then watches for the helper and turns green when it answers.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
+import { SCRIM, SHEET } from '../lib/motion.js';
 import { Check, CircleCheck, Copy, FolderOpen, Loader2, ShieldCheck, X } from 'lucide-react';
 import { Button, ICON } from './ui.jsx';
 import { pingHelper } from '../lib/fileHelper.js';
@@ -70,9 +72,9 @@ export default function FileHelperSetup({ open, onClose }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[60] grid place-items-center overflow-y-auto p-4">
-      <div onClick={onClose} className={`absolute inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200 ${shown ? 'opacity-100' : 'opacity-0'}`} />
-      <div role="dialog" aria-modal="true" aria-labelledby="fh-title"
-        className={`glass-edge material-thick relative w-full max-w-lg rounded-[26px] p-6 transition-[opacity,transform] duration-200 ease-out ${shown ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
+      <motion.div {...SCRIM} onClick={onClose} className="absolute inset-0 bg-black/35" />
+      <motion.div role="dialog" aria-modal="true" aria-labelledby="fh-title"
+        {...SHEET} className="glass-edge relative w-full max-w-lg rounded-[26px] bg-surface p-6">
         <button ref={closeRef} type="button" onClick={onClose} className="absolute top-4 right-4 grid size-8 place-items-center rounded-full text-fg-3 hover:bg-raised hover:text-fg" aria-label="Close">
           <X {...ICON} />
         </button>
@@ -126,7 +128,7 @@ export default function FileHelperSetup({ open, onClose }) {
             )}
           </div>
         )}
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

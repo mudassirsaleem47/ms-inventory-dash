@@ -5,10 +5,8 @@ import { ArrowDown, ArrowUp, Search, X } from 'lucide-react';
 import Leader from './Leader.jsx';
 import { initials } from '../lib/format.js';
 import { play } from '../lib/sound.js';
-import { prefersReducedMotion, project, rubberband, spring } from '../lib/spring.js';
-import { useDrag } from '../lib/useDrag.js';
-
-const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'motion/react';
+import { SNAP, reducedMotion, useEnterChildren } from '../lib/motion.js';
 
 // Counts a figure like "$84,254", "3.84%" or "24.6k" up from 0 when it first shows,
 // and from its previous value when it changes.
@@ -34,22 +32,14 @@ export function AnimatedValue({ value }) {
       prev.current = target ?? 0;
       return undefined;
     }
-    const from = prev.current;
-    let current = from;
-    const start = performance.now();
-    const dur = 800;
-    let id;
-    const step = (now) => {
-      const p = Math.min(1, (now - start) / dur);
-      const eased = 1 - (1 - p) ** 3;
-      current = from + (target - from) * eased;
-      setShown(formatLike(m, current));
-      if (p < 1) id = requestAnimationFrame(step);
-      else prev.current = target;
-    };
-    id = requestAnimationFrame(step);
+    let current = prev.current;
+    const run = animate(prev.current, target, {
+      duration: 0.8, ease: [0.33, 1, 0.68, 1],
+      onUpdate: (v) => { current = v; setShown(formatLike(m, v)); },
+      onComplete: () => { prev.current = target; },
+    });
     // If interrupted, the next count continues from where this one got to
-    return () => { cancelAnimationFrame(id); if (prev.current !== target) prev.current = current; };
+    return () => { run.stop(); if (prev.current !== target) prev.current = current; };
   }, [text]);
   return shown;
 }
@@ -107,7 +97,7 @@ export function StatStrip({ items }) {
         <div key={k.label} className={`min-w-0 p-6 ${CELL[i] || ''}`}>
           <p className="text-sm text-fg-2">{k.label}</p>
           <p className="mt-3 truncate text-[28px] leading-none font-medium tracking-[-0.015em] tabular-nums"><AnimatedValue value={k.value} /></p>
-          <p className="mt-3 truncate text-xs animate-fade [animation-delay:500ms]">
+          <motion.p className="mt-3 truncate text-xs" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5, duration: 0.3 }}>
             {k.change != null && (
               <>
                 <span className={`font-mono ${k.change >= 0 ? 'text-pos' : 'text-neg'}`}>
@@ -116,7 +106,7 @@ export function StatStrip({ items }) {
               </>
             )}
             <span className="text-fg-3">{k.note ?? 'vs last month'}</span>
-          </p>
+          </motion.p>
         </div>
       ))}
     </section>
@@ -167,8 +157,8 @@ export function Segmented({ options, value, onChange, label }) {
   return (
     <div ref={ref} role="tablist" aria-label={label} className="relative inline-flex max-w-full overflow-x-auto rounded-full bg-raised p-1 [scrollbar-width:none]">
       {thumb && (
-        <span aria-hidden className="absolute top-1 bottom-1 left-0 rounded-full bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.08)] transition-[transform,width] duration-250 ease-in-out dark:bg-[#323236]"
-          style={{ transform: `translateX(${thumb.left}px)`, width: thumb.width }} />
+        <motion.span aria-hidden className="absolute top-1 bottom-1 left-0 rounded-full bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.08)] dark:bg-[#323236]"
+          initial={false} animate={{ x: thumb.left, width: thumb.width }} transition={SNAP} />
       )}
       {options.map(([v, l, count]) => (
         <button key={v} type="button" role="tab" aria-selected={value === v} onClick={() => onChange(v)}
@@ -231,11 +221,13 @@ export const TR = 'h-14 border-b border-line/70 transition-colors duration-150 l
 
 // `animKey` re-plays the row entrance when filters, sorting or the page change
 export function Table({ head, children, animKey }) {
+  const body = useRef(null);
+  useEnterChildren(body, animKey, { y: 4, gap: 0.03, max: 7 });
   return (
     <div className="relative overflow-x-auto">
       <table className="w-full text-sm">
         <thead><tr className="border-b border-line">{head}</tr></thead>
-        <tbody key={animKey} className="rows-in">{children}</tbody>
+        <tbody ref={body}>{children}</tbody>
       </table>
     </div>
   );
@@ -287,60 +279,21 @@ export const sortRows = (rows, { key, dir }) =>
   });
 
 // ---------- Drawer ----------
-// A side panel that behaves like a physical sheet:
-// - slides in and out of the right edge on a spring (same path both ways)
+// A side panel that behaves like a physical sheet (Motion):
+// - slides in and out of the right edge on a spring
 // - follows the pointer 1:1 when dragged sideways, with rubber-band resistance past the open edge
 // - a flick to the right (projected past half its width) dismisses it, carrying the flick's velocity
-// - it can be grabbed mid-animation; motion always continues from where it is on screen
+// - the dimmed page behind fades with how far the panel is out
 export function Drawer({ open, onClose, title, meta, children, footer }) {
-  const [mounted, setMounted] = useState(open);
-  const panel = useRef(null);
-  const scrim = useRef(null);
-  const x = useRef(0);
-  const anim = useRef(null);
-  const exitVelocity = useRef(0);
-  const dragBase = useRef(0);
-  const reduced = typeof window !== 'undefined' && prefersReducedMotion();
-
   // Keep showing the last content while the panel slides out
   const last = useRef({ title, meta, children, footer });
   if (open) last.current = { title, meta, children, footer };
 
-  if (open && !mounted) setMounted(true);
-
-  const width = () => (panel.current?.offsetWidth || 448) + 24;
-  const apply = (v) => {
-    x.current = v;
-    if (panel.current) panel.current.style.transform = `translateX(${v}px)`;
-    if (scrim.current) scrim.current.style.opacity = String(Math.max(0, Math.min(1, 1 - v / width())));
-  };
-  const animateTo = (to, velocity, opts, onDone) => {
-    anim.current?.stop();
-    anim.current = spring({ from: x.current, to, velocity, ...opts, onUpdate: apply, onDone });
-  };
-
-  useLayoutEffect(() => {
-    if (!mounted) return undefined;
-    if (open) {
-      play('open');
-      if (reduced) { apply(0); return undefined; }
-      if (x.current === 0) apply(width()); // first frame starts off-screen
-      animateTo(0, 0, { damping: 1, response: 0.35 }); // tap-opened: no overshoot
-    } else {
-      play('close');
-      if (reduced) { setMounted(false); return undefined; }
-      animateTo(width(), exitVelocity.current, { damping: 1, response: 0.3 }, () => {
-        exitVelocity.current = 0;
-        x.current = 0;
-        setMounted(false);
-      });
-    }
-    return undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mounted]);
-
-  useEffect(() => () => anim.current?.stop(), []);
-
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current !== open) play(open ? 'open' : 'close');
+    was.current = open;
+  }, [open]);
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -348,48 +301,53 @@ export function Drawer({ open, onClose, title, meta, children, footer }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  useDrag(panel, {
-    axis: 'x',
-    enabled: mounted && open,
-    onStart: () => { anim.current?.stop(); dragBase.current = x.current; },
-    onMove: (d) => {
-      const raw = dragBase.current + d;
-      apply(raw < 0 ? rubberband(raw, width()) : raw); // resist when pulled past the open edge
-    },
-    onEnd: (_d, velocity) => {
-      const resting = x.current + project(velocity, 0.99);
-      if (resting > width() / 2) {
-        exitVelocity.current = Math.max(velocity, 0);
-        onClose();
-      } else {
-        // snap back; a little bounce only because the gesture carried momentum
-        animateTo(0, velocity, { damping: Math.abs(velocity) > 300 ? 0.8 : 1, response: 0.3 });
-      }
-    },
-  });
-
-  if (!mounted) return null;
-  const c = last.current;
   return createPortal(
+    <AnimatePresence>{open && <DrawerPanel key="drawer" onClose={onClose} {...last.current} />}</AnimatePresence>,
+    document.body,
+  );
+}
+
+const DRAWER_SPRING = { type: 'spring', stiffness: 330, damping: 34, mass: 0.9 };
+
+function DrawerPanel({ onClose, title, meta, children, footer }) {
+  const panel = useRef(null);
+  const body = useRef(null);
+  const x = useMotionValue(0);
+  const width = () => (panel.current?.offsetWidth || 448) + 24;
+  const scrim = useTransform(x, (v) => Math.max(0, Math.min(1, 1 - v / width())));
+  const reduced = reducedMotion();
+  useEnterChildren(body, 'open', { gap: 0.05 });
+
+  return (
     <div className="fixed inset-0 z-50">
-      <div ref={scrim} className={`absolute inset-0 bg-black/40 ${reduced ? 'animate-fade' : ''}`} onClick={onClose} />
-      <aside ref={panel} role="dialog" aria-modal="true" aria-label={c.title}
-        style={{ touchAction: 'pan-y' }}
-        className={`material material-thick absolute inset-y-0 right-0 flex w-full max-w-md flex-col overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.18)] will-change-transform sm:inset-y-3 sm:right-3 sm:rounded-3xl ${reduced ? 'animate-fade' : ''}`}>
+      <motion.div className="absolute inset-0 bg-black/40" style={{ opacity: reduced ? undefined : scrim }}
+        initial={reduced ? { opacity: 0 } : false} animate={reduced ? { opacity: 1 } : undefined} exit={reduced ? { opacity: 0 } : undefined}
+        onClick={onClose} />
+      <motion.aside ref={panel} role="dialog" aria-modal="true" aria-label={title}
+        style={{ x, touchAction: 'pan-y' }}
+        initial={reduced ? { opacity: 0 } : { x: '105%' }}
+        animate={reduced ? { opacity: 1 } : { x: 0, transition: DRAWER_SPRING }}
+        exit={reduced ? { opacity: 0 } : { x: '105%', transition: { ...DRAWER_SPRING, stiffness: 380, damping: 40 } }}
+        drag={reduced ? false : 'x'} dragDirectionLock dragConstraints={{ left: 0, right: 0 }} dragElastic={{ left: 0.06, right: 1 }}
+        dragMomentum={false}
+        onDragEnd={(_e, info) => {
+          if (info.offset.x + info.velocity.x * 0.2 > width() / 2) onClose();
+          else animate(x, 0, { ...DRAWER_SPRING, velocity: info.velocity.x });
+        }}
+        className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col overflow-hidden bg-surface shadow-[0_24px_64px_rgba(0,0,0,0.18)] sm:inset-y-3 sm:right-3 sm:rounded-3xl">
         <div className="flex h-16 shrink-0 cursor-grab items-center justify-between gap-3 px-6 active:cursor-grabbing">
           <div className="min-w-0">
-            <p className="truncate text-base font-medium tracking-[-0.01em]">{c.title}</p>
+            <p className="truncate text-base font-medium tracking-[-0.01em]">{title}</p>
           </div>
           <Button variant="soft" size="icon" onClick={onClose} aria-label="Close" autoFocus><X {...ICON} /></Button>
         </div>
-        <div className="stagger flex-1 overflow-y-auto px-6 pb-6">
-          {c.meta}
-          {c.children}
+        <div ref={body} className="flex-1 overflow-y-auto px-6 pb-6">
+          {meta}
+          {children}
         </div>
-        {c.footer && <div className="flex shrink-0 justify-end gap-2 px-6 pt-2 pb-6">{c.footer}</div>}
-      </aside>
-    </div>,
-    document.body,
+        {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 px-6 pt-2 pb-6">{footer}</div>}
+      </motion.aside>
+    </div>
   );
 }
 
@@ -404,13 +362,13 @@ export const tick = (fill) => ({ fill, fontSize: 11, fontFamily: 'Geist Mono, ui
 export function ChartTooltip({ active, payload, label, format = (v) => v.toLocaleString('en-US') }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="min-w-36 animate-fade rounded-2xl bg-surface px-3.5 py-2.5 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.12)] ring-1 ring-line">
+    <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.15 }} className="min-w-36 rounded-2xl bg-surface px-3.5 py-2.5 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.12)] ring-1 ring-line">
       <p className="mb-1.5 font-mono text-fg-3">{label}</p>
       {payload.map((p) => (
         <Leader key={p.dataKey} label={<span className="capitalize text-fg-2">{p.dataKey}</span>}
           value={format(p.value, p.dataKey)} valueClassName="font-mono text-fg" />
       ))}
-    </div>
+    </motion.div>
   );
 }
 
@@ -423,8 +381,9 @@ export function BarList({ items, format = (v) => `${v}%`, max }) {
         <li key={t.name}>
           <Leader label={<span className="text-fg-2">{t.name}</span>} value={format(t.value)} className="text-sm" valueClassName="font-mono text-fg" />
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised">
-            <div className={`h-full origin-left animate-grow rounded-full ${i === 0 ? 'bg-accent' : 'bg-fg-3/40'}`}
-              style={{ width: `${(t.value / top) * 100}%`, animationDelay: `${150 + i * 70}ms` }} />
+            <motion.div className={`h-full origin-left rounded-full ${i === 0 ? 'bg-accent' : 'bg-fg-3/40'}`}
+              style={{ width: `${(t.value / top) * 100}%` }}
+              initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ type: 'spring', stiffness: 120, damping: 22, delay: 0.15 + i * 0.07 }} />
           </div>
         </li>
       ))}

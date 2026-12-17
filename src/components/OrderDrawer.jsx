@@ -4,6 +4,8 @@ import { confirm } from '../lib/confirm.js';
 import { useState } from 'react';
 import { FileText, PackagePlus, PencilLine, Phone, Trash2, Undo2 } from 'lucide-react';
 import BillPreview from './BillPreview.jsx';
+import TookMoreDialog, { MORPH, tookMoreId } from './TookMoreDialog.jsx';
+import { AnimatePresence, motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import Leader from './Leader.jsx';
@@ -78,6 +80,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [bill, setBill] = useState(false);
+  const [more, setMore] = useState(null); // the button's size while it is grown into the Took more sheet
 
   const order = data?.order;
   const payments = data?.payments || [];
@@ -165,9 +168,18 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
   return (
     <Drawer open={!!orderId} onClose={onClose} title={order ? `Order ${order.orderNo}` : 'Order'}
       footer={order && <>
-        {can('owner') && <Button variant="danger" icon={Trash2} disabled={busy} onClick={remove} className="mr-auto">Delete</Button>}
-        <Button variant="ghost" onClick={onClose}>Close</Button>
-        {order.status !== 'cancelled' && <Button icon={PackagePlus} onClick={() => navigate(`/orders/${order._id}/edit?more=1`)}>Took more</Button>}
+        {can('owner') && <Button variant="danger" size="icon" disabled={busy} onClick={remove} className="mr-auto size-9" aria-label="Delete order" title="Delete order"><Trash2 {...ICON} /></Button>}
+        {order.status !== 'cancelled' && (more ? (
+          <span aria-hidden style={{ width: more.width, height: more.height }} className="shrink-0" />
+        ) : (
+          // The button is the sheet: it grows into the Took more dialog and shrinks back
+          <motion.button type="button" layoutId={tookMoreId(order._id)} transition={MORPH} style={{ borderRadius: 999 }}
+            onClick={(e) => setMore(e.currentTarget.getBoundingClientRect())}
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-2 bg-surface px-4 text-sm text-fg shadow-[0_1px_2px_rgba(0,0,0,0.06)] hover:bg-raised dark:bg-raised dark:shadow-none dark:hover:bg-[#2a2a2d]"
+            whileTap={{ scale: 0.96 }}>
+            <motion.span layout="position" className="inline-flex items-center gap-2"><PackagePlus {...ICON} /> Took more</motion.span>
+          </motion.button>
+        ))}
         <Button icon={PencilLine} onClick={() => navigate(`/orders/${order._id}/edit`)}>Edit</Button>
         <Button variant="primary" icon={FileText} onClick={() => setBill(true)}>Bill</Button>
       </>}>
@@ -294,6 +306,9 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
         </>
       )}
       {bill && order && <BillPreview order={order} payments={payments} onClose={() => setBill(false)} />}
+      <AnimatePresence>
+        {more && order && <TookMoreDialog key="took-more" order={order} onClose={() => setMore(null)} onDone={() => { reload(); onChanged?.(); }} />}
+      </AnimatePresence>
     </Drawer>
   );
 }

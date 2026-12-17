@@ -1,6 +1,8 @@
 // Shows an order's bill as a PDF, with Print and Download.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { motion } from 'motion/react';
+import { SCRIM, SHEET } from '../lib/motion.js';
 import { Download, LoaderCircle, Printer, X } from 'lucide-react';
 import { Button } from './ui.jsx';
 import { makeBill } from '../lib/bill.js';
@@ -50,9 +52,8 @@ export default function BillPreview({ order, payments, onClose }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={`Bill ${order.orderNo}`}>
-      <div onClick={onClose} className={`absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200 ${shown ? 'opacity-100' : 'opacity-0'}`} />
-      <div className={`glass-edge material-thick relative flex h-full max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] transition-[opacity,transform] duration-300 ease-out ${
-        shown ? 'scale-100 opacity-100' : 'scale-95 opacity-0'}`}>
+      <motion.div {...SCRIM} onClick={onClose} className="absolute inset-0 bg-black/45" />
+      <motion.div {...SHEET} className="glass-edge relative flex h-full max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] bg-surface">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3.5">
           <div className="min-w-0 flex-1">
             <h2 className="text-[17px] font-semibold">Bill {order.orderNo}</h2>
@@ -73,7 +74,7 @@ export default function BillPreview({ order, payments, onClose }) {
           )}
           {error && <p className="absolute inset-0 grid place-items-center text-sm text-white">{error}</p>}
         </div>
-      </div>
+      </motion.div>
     </div>,
     document.body,
   );

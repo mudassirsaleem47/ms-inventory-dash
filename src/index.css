@@ -123,65 +123,6 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);        /* strong ease-out for UI */
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);    /* on-screen movement */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);     /* iOS-like drawer curve */
-  --animate-rise: rise 300ms var(--ease-out) both;
-  --animate-menu: menu 200ms var(--ease-out) both;
-  --animate-fade: fade 200ms var(--ease-out) both;
-  --animate-drawer: drawer 300ms var(--ease-drawer) both;
-  --animate-pop: pop 200ms var(--ease-out) both;
-  --animate-palette: palette 180ms var(--ease-out) both;
-
-  @keyframes palette {
-    from { opacity: 0; transform: translateY(-6px) scale(0.97); filter: blur(4px); }
-    to { opacity: 1; transform: none; }
-  }
-  --animate-slide: slide 300ms var(--ease-out) both;
-
-  @keyframes pop {
-    from { opacity: 0; transform: rotate(-30deg) scale(0.9); }
-    to { opacity: 1; transform: none; }
-  }
-  --animate-grow: grow 700ms var(--ease-out) both;
-  --animate-draw: draw 1400ms var(--ease-out) both;
-  --animate-print: print 900ms var(--ease-out) both;
-
-  @keyframes grow {
-    from { transform: scaleX(0); }
-    to { transform: scaleX(1); }
-  }
-  @keyframes draw {
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
-  }
-  @keyframes print {
-    from { clip-path: inset(0 0 100% 0); transform: translateY(-12px); }
-    to { clip-path: inset(0 0 0 0); transform: none; }
-  }
-  @keyframes rise-sm {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: none; }
-  }
-  @keyframes slide {
-    from { opacity: 0; transform: translateX(var(--from, 12px)); }
-    to { opacity: 1; transform: none; }
-  }
-
-  @keyframes fade {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-  @keyframes drawer {
-    from { opacity: 0; transform: translateX(16px); }
-    to { opacity: 1; transform: none; }
-  }
-
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: none; }
-  }
-  @keyframes menu {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: none; }
-  }
 }
 
 /* Thin custom scrollbars everywhere instead of the browser's own */
@@ -227,27 +168,6 @@ input:focus-visible,
   outline: none;
 }
 
-/* Page sections rise in one after another, 60ms apart */
-.stagger > * {
-  animation: rise 400ms var(--ease-out) both;
-}
-.stagger > *:nth-child(2) { animation-delay: 60ms; }
-.stagger > *:nth-child(3) { animation-delay: 120ms; }
-.stagger > *:nth-child(4) { animation-delay: 180ms; }
-.stagger > *:nth-child(5) { animation-delay: 240ms; }
-.stagger > *:nth-child(n + 6) { animation-delay: 300ms; }
-
-/* Table rows cascade in when the page, filter or sort changes (not while typing) */
-.rows-in > tr {
-  animation: rise-sm 320ms var(--ease-out) both;
-}
-.rows-in > tr:nth-child(2) { animation-delay: 30ms; }
-.rows-in > tr:nth-child(3) { animation-delay: 60ms; }
-.rows-in > tr:nth-child(4) { animation-delay: 90ms; }
-.rows-in > tr:nth-child(5) { animation-delay: 120ms; }
-.rows-in > tr:nth-child(6) { animation-delay: 150ms; }
-.rows-in > tr:nth-child(7) { animation-delay: 180ms; }
-.rows-in > tr:nth-child(n + 8) { animation-delay: 210ms; }
 
 /* Smooth color change while the theme switches (class is added for ~250ms) */
 .theme-anim,
@@ -342,18 +262,6 @@ input:focus-visible,
 }
 
 /* Toasts rise from the bottom edge and leave the same way (Sonner-style 400ms ease) */
-.toast {
-  transition: transform 400ms ease, opacity 400ms ease;
-}
-.toast[data-state='enter'] {
-  transform: translateY(calc(100% + 24px));
-  opacity: 0;
-}
-.toast[data-state='leave'] {
-  transform: translateY(calc(100% + 24px));
-  opacity: 0;
-  transition-duration: 250ms;
-}
 
 /* People who ask for less transparency get solid surfaces */
 @media (prefers-reduced-transparency: reduce) {
@@ -409,26 +317,5 @@ input:focus-visible,
     transition-delay: 0ms !important;
     transition-property: color, background-color, border-color, opacity, box-shadow !important;
   }
-  /* entrances become a short fade, without movement */
-  .stagger > *,
-  .rows-in > tr,
-  .animate-rise,
-  .animate-drawer,
-  .animate-slide,
-  .animate-menu,
-  .animate-print,
-  .animate-palette,
-  .animate-pop {
-    animation: fade 150ms var(--ease-out) both !important;
-  }
-  /* decorative growth and line drawing: show the final state */
-  .animate-grow,
-  .animate-draw,
-  .animate-spin {
-    animation: none !important;
-  }
 }
 
-/* Date picker: the month slides in from the side you moved to */
-@keyframes cal-next { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-@keyframes cal-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }

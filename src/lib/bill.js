@@ -3,7 +3,7 @@
 // jsPDF is loaded only when a bill is made, so it doesn't slow down the rest of the app.
 
 export const BUSINESS = {
-  name: 'MS Media Solutions',
+  name: 'MS Printers',
   phone: '0300-8807085',
   address: ['Office# 61', 'Fatima Plaza,Qazi wala Road', 'Chishtian'],
 };
@@ -85,11 +85,13 @@ export async function makeBill(order, payments = []) {
   doc.rect(0, 4, W, 1, 'F');
 
   let y = 14;
+  // Keep the logo's own shape: fit it in a 60 × 22 mm box without stretching
+  const lw = logo ? Math.min(60, 22 * logo.ratio) : 0;
   if (logo) {
-    const h = 20;
-    doc.addImage(logo.data, 'PNG', M, y - 2, Math.min(h * logo.ratio, 60), h);
+    const lh = lw / logo.ratio;
+    doc.addImage(logo.data, 'PNG', M, y - 2 + (22 - lh) / 2, lw, lh);
   }
-  const bx = logo ? M + Math.min(20 * logo.ratio, 60) + 5 : M;
+  const bx = logo ? M + lw + 6 : M;
   text(BUSINESS.name, bx, y + 4, { bold: true, size: 15 });
   BUSINESS.address.forEach((l, i) => text(l, bx, y + 9.5 + i * 4.3, { size: 9, color: GREY }));
   text(`Phone: ${BUSINESS.phone}`, bx, y + 9.5 + BUSINESS.address.length * 4.3, { size: 9, bold: true, color: INK });

@@ -9,8 +9,8 @@ import Toaster from './Toaster.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import DraftDock from './DraftDock.jsx';
 import { setDraftOwner } from '../lib/drafts.js';
-import { project, rubberband } from '../lib/spring.js';
-import { useDrag } from '../lib/useDrag.js';
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'motion/react';
+import { POP, SNAP, menu, reducedMotion, useEnterChildren } from '../lib/motion.js';
 import { Avatar, ICON, Kbd } from './ui.jsx';
 import { navFor } from '../lib/nav.js';
 
@@ -18,6 +18,20 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 
 // Hover glides only where a real pointer can hover; a tap on touch screens fires a fake hover
 const canHover = typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+// Wide screens show the sidebar in place; phones slide it in over the page
+function useWide() {
+  const q = '(min-width: 1024px)';
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setWide(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+const SIDEBAR_SPRING = { type: 'spring', stiffness: 340, damping: 36 };
 
 function Sidebar({ open, onClose }) {
   const { pathname } = useLocation();
@@ -27,32 +41,17 @@ function Sidebar({ open, onClose }) {
   const [pill, setPill] = useState(null);
   const target = hover ?? pathname;
   const aside = useRef(null);
-  const scrim = useRef(null);
-
-  // On phones the open sidebar follows a sideways swipe 1:1; a flick to the left closes it.
-  // Releasing hands back to the CSS transition, which continues from where the finger left it.
-  useDrag(aside, {
-    axis: 'x',
-    enabled: open,
-    onStart: () => {
-      aside.current.style.transition = 'none';
-      scrim.current.style.transition = 'none';
-    },
-    onMove: (d) => {
-      const w = aside.current.offsetWidth;
-      const xPos = d < 0 ? d : rubberband(d, w); // resists being pulled further open
-      aside.current.style.transform = `translateX(${xPos}px)`;
-      scrim.current.style.opacity = String(Math.max(0, 1 + Math.min(0, xPos) / w));
-    },
-    onEnd: (d, velocity) => {
-      for (const el of [aside.current, scrim.current]) {
-        el.style.transition = '';
-        el.style.transform = '';
-        el.style.opacity = '';
-      }
-      if (d + project(velocity, 0.99) < -aside.current.offsetWidth / 2) onClose();
-    },
-  });
+  const wide = useWide();
+  // On phones the open sidebar follows a sideways swipe 1:1; a flick to the left closes it
+  const x = useMotionValue(wide || open ? 0 : -256);
+  const width = () => aside.current?.offsetWidth || 256;
+  const scrimOpacity = useTransform(x, (v) => Math.max(0, 1 + Math.min(0, v) / width()));
+  useEffect(() => {
+    if (wide) { x.set(0); return; }
+    if (reducedMotion()) { x.set(open ? 0 : -width()); return; }
+    animate(x, open ? 0 : -width(), SIDEBAR_SPRING);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, wide]);
 
   // One highlight that glides to the hovered item, and back to the current page on leave
   useLayoutEffect(() => {
@@ -62,9 +61,18 @@ function Sidebar({ open, onClose }) {
 
   return (
     <>
-      <div ref={scrim} onClick={onClose}
-        className={`fixed inset-0 z-30 bg-black/40 transition-opacity duration-300 lg:hidden ${open ? 'opacity-100' : 'pointer-events-none opacity-0'}`} />
-      <aside ref={aside} style={{ touchAction: 'pan-y' }} className={`material-sidebar fixed inset-y-0 left-0 z-40 flex w-64 flex-col px-3 py-4 transition-transform duration-300 ease-out lg:sticky lg:top-0 lg:h-screen lg:w-auto lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+      {!wide && (
+        <motion.div onClick={onClose} style={{ opacity: scrimOpacity }}
+          className={`fixed inset-0 z-30 bg-black/40 ${open ? '' : 'pointer-events-none'}`} />
+      )}
+      <motion.aside ref={aside} style={{ x: wide ? 0 : x, touchAction: 'pan-y' }}
+        initial={false}
+        drag={!wide && open ? 'x' : false} dragDirectionLock dragConstraints={{ left: -256, right: 0 }} dragElastic={{ left: 0, right: 0.08 }} dragMomentum={false}
+        onDragEnd={(_e, info) => {
+          if (info.offset.x + info.velocity.x * 0.2 < -width() / 2) onClose();
+          else animate(x, 0, { ...SIDEBAR_SPRING, velocity: info.velocity.x });
+        }}
+        className={`material-sidebar fixed inset-y-0 left-0 z-40 flex w-64 flex-col px-3 py-4 lg:sticky lg:top-0 lg:h-screen lg:w-auto`}>
         <div className="flex items-center justify-between gap-2 px-1">
           <Link to="/dashboard" aria-label="MS Printers overview" className="min-w-0"><Logo className="h-10 lg:h-12" /></Link>
           <button onClick={onClose} className="grid size-8 place-items-center rounded-[10px] text-fg-3 transition-colors duration-150 hover:bg-raised hover:text-fg lg:hidden" aria-label="Close menu">
@@ -73,9 +81,9 @@ function Sidebar({ open, onClose }) {
         </div>
         <nav className="no-scrollbar relative flex-1 overflow-y-auto" onMouseLeave={() => setHover(null)}>
           {pill && (
-            <div aria-hidden
-              className="pointer-events-none absolute inset-x-0 top-0 rounded-[10px] bg-fg/[0.07] transition-[transform,height] duration-200 ease-in-out dark:bg-fg/[0.09]"
-              style={{ transform: `translateY(${pill.top}px)`, height: pill.height }} />
+            <motion.div aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 rounded-[10px] bg-fg/[0.07] dark:bg-fg/[0.09]"
+              initial={false} animate={{ y: pill.top, height: pill.height }} transition={SNAP} />
           )}
           {navFor(user.role).map((g) => (
             <div key={g.section}>
@@ -100,7 +108,7 @@ function Sidebar({ open, onClose }) {
             </div>
           ))}
         </nav>
-      </aside>
+      </motion.aside>
     </>
   );
 }
@@ -122,10 +130,11 @@ function UserMenu({ user, onLogout }) {
         className="flex h-9 items-center gap-2.5 rounded-full pr-3 pl-1 transition-colors duration-150 hover:bg-surface dark:hover:bg-raised">
         <Avatar name={user.name} className="size-7 ring-1 ring-line" />
         <span className="hidden text-sm font-medium md:block">{user.name}</span>
-        <ChevronDown {...ICON} className={`hidden size-4 text-fg-3 transition-transform duration-200 md:block ${open ? 'rotate-180' : ''}`} />
+        <motion.span className="hidden md:block" animate={{ rotate: open ? 180 : 0 }} transition={SNAP}><ChevronDown {...ICON} className="size-4 text-fg-3" /></motion.span>
       </button>
+      <AnimatePresence>
       {open && (
-        <div className="glass-edge material-thick absolute top-full right-0 z-20 mt-2 w-60 origin-top-right animate-menu rounded-[18px] p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
+        <motion.div {...menu()} className="glass-edge absolute top-full right-0 z-20 mt-2 w-60 origin-top-right rounded-[18px] bg-surface p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.14)]">
           <div className="px-2.5 pt-2 pb-3">
             <p className="text-sm font-medium">{user.name}</p>
             <p className="truncate font-mono text-xs text-fg-3">{user.email}</p>
@@ -135,8 +144,9 @@ function UserMenu({ user, onLogout }) {
             <Link to="/settings" onClick={() => setOpen(false)} className={`${item} text-fg-2 hover:bg-raised hover:text-fg`}>Settings</Link>
             <button onClick={onLogout} className={`${item} text-neg hover:bg-raised`}>Sign out</button>
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -150,6 +160,9 @@ export default function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   useEffect(() => setMenuOpen(false), [pathname]);
+  // Page sections come in one after another on every page change
+  const mainRef = useRef(null);
+  useEnterChildren(mainRef, pathname);
 
   // Ctrl+K / ⌘K anywhere, or "/" when not typing, opens the command palette
   useEffect(() => {
@@ -192,9 +205,9 @@ export default function AppLayout() {
               <Search {...ICON} />
             </button>
             <button onClick={toggle} data-sound={dark ? 'on' : 'off'} className="grid size-9 place-items-center overflow-hidden rounded-full text-fg-2 transition-[background-color,color,transform] duration-150 hover:bg-surface hover:text-fg active:scale-[0.94] dark:hover:bg-raised" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}>
-              <span key={dark ? 'sun' : 'moon'} className="grid animate-pop place-items-center">
+              <motion.span key={dark ? 'sun' : 'moon'} className="grid place-items-center" {...POP}>
                 {dark ? <Sun {...ICON} /> : <Moon {...ICON} />}
-              </span>
+              </motion.span>
             </button>
             <button className="relative grid size-9 place-items-center rounded-full text-fg-2 transition-[background-color,color,transform] duration-150 hover:bg-surface hover:text-fg active:scale-[0.94] dark:hover:bg-raised" aria-label="Notifications">
               <Bell {...ICON} />
@@ -204,7 +217,7 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <main key={pathname} className="stagger mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
+        <main ref={mainRef} className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
       </div>

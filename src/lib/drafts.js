@@ -5,6 +5,8 @@
 // saved value to start from (or null). It saves while the form differs from `empty`, and the
 // form calls discardDraft(id) once it is saved for real.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { animate } from 'motion';
+import { reducedMotion } from './motion.js';
 
 let owner = 'anon';
 let active = new Set(); // drafts whose form is open right now: no bubble for those
@@ -101,23 +103,18 @@ export function useGrowFromBubble(ref) {
     const from = origin;
     origin = null;
     const el = ref.current;
-    if (Date.now() - from.at > 4000 || typeof el.animate !== 'function') return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
-      return;
-    }
-    // Scale around the middle of the part that is on screen, starting at the bubble
+    if (Date.now() - from.at > 4000) return;
+    if (reducedMotion()) { animate(el, { opacity: [0, 1] }, { duration: 0.2 }); return; }
+    // Scale around the middle of the part that is on screen, starting at the bubble (Motion spring)
     const box = el.getBoundingClientRect();
     const ox = box.width / 2;
     const oy = (Math.max(box.top, 0) + Math.min(box.bottom, window.innerHeight)) / 2 - box.top;
     const dx = from.x + from.width / 2 - (box.left + ox);
     const dy = from.y + from.height / 2 - (box.top + oy);
-    const s = Math.max(from.width / box.width, 0.04);
-    const transformOrigin = `${ox}px ${oy}px`;
-    el.animate([
-      { transformOrigin, transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0, borderRadius: '999px', filter: 'blur(6px)' },
-      { transformOrigin, opacity: 1, offset: 0.35, filter: 'blur(0px)' },
-      { transformOrigin, transform: 'none', opacity: 1, borderRadius: '0px' },
-    ], { duration: 560, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+    const sc = Math.max(from.width / box.width, 0.04);
+    el.style.transformOrigin = `${ox}px ${oy}px`;
+    animate(el, { x: [dx, 0], y: [dy, 0], scale: [sc, 1], opacity: [0, 1] }, {
+      type: 'spring', stiffness: 220, damping: 26, mass: 0.9, opacity: { duration: 0.25 },
+    }).then(() => { el.style.transformOrigin = ''; el.style.transform = ''; });
   });
 }
