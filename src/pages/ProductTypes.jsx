@@ -2,14 +2,14 @@
 // products and build their order forms; others can look.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pencil, Plus } from 'lucide-react';
+import { Boxes, Pencil, Plus } from 'lucide-react';
 import { Button, Card, PageHeader, Switch } from '../components/ui.jsx';
 import { ErrorState, Loading } from '../components/forms.jsx';
 import { FIELD_TYPE_LABEL } from '../components/SpecField.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useApi } from '../lib/api.js';
 import { INVENTORY_LABEL } from '../lib/shop.js';
-import { money } from '../lib/format.js';
+import { money, num } from '../lib/format.js';
 
 export default function ProductTypes() {
   const navigate = useNavigate();
@@ -52,7 +52,19 @@ export default function ProductTypes() {
                 {editor && <Button size="sm" icon={Pencil} onClick={() => navigate(`/products/${t._id}`)}>Edit</Button>}
               </div>
             </div>
-            {t.inventoryCategory && <p className="mt-3 text-xs text-fg-3">Takes stock from {INVENTORY_LABEL[t.inventoryCategory] || t.inventoryCategory}</p>}
+            {t.stock ? (
+              <button type="button" onClick={() => navigate(`/inventory?product=${t._id}`)}
+                className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-raised/60 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-raised">
+                <Boxes className="size-4 shrink-0 text-fg-3" strokeWidth={1.75} />
+                <span className="flex-1">
+                  <span className="font-medium tabular-nums">{num(t.stock.quantity)} {t.unit}</span>
+                  <span className="text-fg-2"> in stock · {t.stock.items} item{t.stock.items === 1 ? '' : 's'} · worth {money(t.stock.value)}</span>
+                </span>
+                {t.stock.low > 0 && <span className="rounded-full bg-warn/15 px-2 py-0.5 text-xs font-medium text-warn">{t.stock.low} low</span>}
+              </button>
+            ) : t.tracksStock ? (
+              <p className="mt-3 text-xs text-fg-3">Keeps stock · nothing in stock yet</p>
+            ) : t.inventoryCategory ? <p className="mt-3 text-xs text-fg-3">Takes stock from {INVENTORY_LABEL[t.inventoryCategory] || t.inventoryCategory}</p> : null}
             {t.fields.length === 0 ? (
               <p className="mt-4 text-sm text-fg-3">No questions on its order form{editor ? ' yet' : ''}</p>
             ) : (

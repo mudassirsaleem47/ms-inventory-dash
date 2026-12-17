@@ -2,7 +2,7 @@
 // flow, payments and history.
 import { confirm } from '../lib/confirm.js';
 import { useState } from 'react';
-import { FileText, PencilLine, Phone, Trash2 } from 'lucide-react';
+import { FileText, PackagePlus, PencilLine, Phone, Trash2, Undo2 } from 'lucide-react';
 import BillPreview from './BillPreview.jsx';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -24,7 +24,7 @@ function specValue(field, v) {
   return String(v);
 }
 
-function ItemCard({ item }) {
+function ItemCard({ item, onTakeBack }) {
   const fields = item.productType?.fields || [];
   const known = new Set(fields.map((f) => f.key));
   // Answers to questions removed from the product later are still shown, with a readable name
@@ -34,7 +34,20 @@ function ItemCard({ item }) {
     .map((f) => [f, specValue(f, item.specs?.[f.key])])
     .filter(([, v]) => v !== null);
   return (
-    <div className="rounded-2xl bg-raised/60 p-4">
+    <div className={`rounded-2xl p-4 ${item.addedAt ? 'bg-gold/8 ring-1 ring-gold/25' : 'bg-raised/60'}`}>
+      {item.addedAt && (
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-xs font-medium text-gold-ink">
+            Added later · {fmtDateTime(item.addedAt)}{item.addedBy?.name ? ` · ${item.addedBy.name}` : ''}
+          </p>
+          {onTakeBack && (
+            <button type="button" onClick={onTakeBack} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-fg-3 hover:bg-raised hover:text-neg">
+              <Undo2 className="size-3.5" strokeWidth={1.75} /> Take off
+            </button>
+          )}
+        </div>
+      )}
+      {item.addNote && <p className="mb-2 text-xs text-fg-2">“{item.addNote}”</p>}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-medium">{item.productName}</p>
@@ -68,6 +81,24 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
 
   const order = data?.order;
   const payments = data?.payments || [];
+
+  const takeBack = async (it) => {
+    const ok = await confirm({
+      title: `Take ${it.quantity} × ${it.productName} off this order?`,
+      message: `The total goes down by ${money(it.total)}.${order.stockDeducted && it.inventoryCode ? ' Its stock goes back.' : ''}`,
+      confirmLabel: 'Take off', tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await api(`/orders/${order._id}/items/${it._id}`, { method: 'DELETE' });
+      toast(`Took ${it.quantity} × ${it.productName} off ${order.orderNo}`);
+      await reload();
+      onChanged?.();
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+      play('error');
+    }
+  };
 
   const move = async (status) => {
     setBusy(true);
@@ -136,6 +167,7 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
       footer={order && <>
         {can('owner') && <Button variant="danger" icon={Trash2} disabled={busy} onClick={remove} className="mr-auto">Delete</Button>}
         <Button variant="ghost" onClick={onClose}>Close</Button>
+        {order.status !== 'cancelled' && <Button icon={PackagePlus} onClick={() => navigate(`/orders/${order._id}/edit?more=1`)}>Took more</Button>}
         <Button icon={PencilLine} onClick={() => navigate(`/orders/${order._id}/edit`)}>Edit</Button>
         <Button variant="primary" icon={FileText} onClick={() => setBill(true)}>Bill</Button>
       </>}>
@@ -182,7 +214,9 @@ export default function OrderDrawer({ orderId, onClose, onChanged }) {
           )}
 
           <div className="mt-6 space-y-3">
-            {order.items.map((it) => <ItemCard key={it._id} item={it} />)}
+            {order.items.map((it) => (
+              <ItemCard key={it._id} item={it} onTakeBack={order.status !== 'cancelled' ? () => takeBack(it) : undefined} />
+            ))}
           </div>
 
           <div className="mt-5 space-y-2 text-sm">

@@ -5,11 +5,12 @@ import { Customer } from '../models/Customer.js';
 import { Payment, PAYMENT_KINDS, PAYMENT_METHODS } from '../models/Finance.js';
 import { HttpError, escapeRegex, isId, notFound, paging, parse } from '../lib/http.js';
 import { requireRole } from '../middleware/auth.js';
-import { buildItems, changeStatus, deleteOrder, syncPaid } from '../services/orders.js';
+import { buildItems, changeStatus, deductStock, deleteOrder, returnStock, syncPaid } from '../services/orders.js';
 
 export const ordersRouter = Router();
 
 const itemBody = z.object({
+  _id: z.string().refine(isId).optional(), // an existing line of the order, when editing
   productType: z.string().refine(isId, 'Pick a product type'),
   inventoryItem: z.string().refine(isId).optional(),
   inventoryCode: z.string().trim().optional(), // e.g. wedding card design "WC-1042"
@@ -47,7 +48,7 @@ const orderBody = z.object({
 });
 
 const populate = (q) => q.populate('customer', 'name phone organization type address city').populate('createdBy', 'name')
-  .populate('statusHistory.by', 'name').populate('files.addedBy', 'name');
+  .populate('statusHistory.by', 'name').populate('files.addedBy', 'name').populate('items.addedBy', 'name');
 
 ordersRouter.get('/', async (req, res) => {
   const { page, limit, skip } = paging(req.query);
@@ -128,7 +129,12 @@ ordersRouter.patch('/:id', async (req, res) => {
     if (!EDITABLE_ITEMS.includes(order.status)) {
       throw new HttpError(409, 'Items can only be changed before printing starts');
     }
-    order.items = await buildItems(body.items);
+    const before = new Map(order.items.map((it) => [String(it._id), it]));
+    order.items = (await buildItems(body.items)).map((it, i) => {
+      // lines added later keep when / by whom they were added
+      const old = body.items[i]._id && before.get(String(body.items[i]._id));
+      return old?.addedAt ? { ...it, addedAt: old.addedAt, addedBy: old.addedBy, addNote: old.addNote } : it;
+    });
   }
   let customerChanged = false;
   if (body.customer && String(body.customer) !== String(order.customer)) {
@@ -145,6 +151,52 @@ ordersRouter.patch('/:id', async (req, res) => {
   await order.save();
   if (customerChanged) await Payment.updateMany({ order: order._id }, { customer: order.customer });
   res.json({ order: await populate(Order.findById(order._id)) });
+});
+
+// The customer takes more on the same order ("2 more shields"). Works at any stage before
+// cancelling; the new lines are kept apart (when, by whom, why) so the order shows what was
+// taken first and what came later. If the order's stock was already taken, theirs is too.
+ordersRouter.post('/:id/add-items', async (req, res) => {
+  const body = parse(z.object({
+    items: z.array(itemBody.omit({ _id: true })).min(1, 'Add at least one item').max(50),
+    note: z.string().trim().max(300).optional(),
+  }), req.body);
+  const order = await Order.findById(req.params.id);
+  if (!order) throw notFound('Order');
+  if (order.status === 'cancelled') throw new HttpError(409, 'This order is cancelled. Take a new order instead.');
+  const at = new Date();
+  const added = (await buildItems(body.items)).map((it) => ({ ...it, addedAt: at, addedBy: req.user._id, addNote: body.note || undefined }));
+  const start = order.items.length;
+  order.items.push(...added);
+  const fresh = order.items.slice(start);
+  if (order.stockDeducted) await deductStock(order, req.user._id, fresh);
+  try {
+    await order.save();
+  } catch (err) {
+    if (order.stockDeducted) await returnStock(order, req.user._id, 'not saved', fresh);
+    throw err;
+  }
+  res.status(201).json({ added: fresh.length, order: await populate(Order.findById(order._id)).populate('items.productType', 'name slug fields unit') });
+});
+
+// Take back a line that was added later (a mistake, or the customer returned it). Its stock
+// goes back if it had been taken. The first items of the order are changed from Edit instead.
+ordersRouter.delete('/:id/items/:itemId', async (req, res) => {
+  const order = await Order.findById(req.params.id);
+  if (!order) throw notFound('Order');
+  const it = order.items.id(req.params.itemId);
+  if (!it) throw notFound('Order item');
+  if (!it.addedAt) throw new HttpError(409, 'Only things added later can be removed here. Edit the order to change its first items.');
+  const paid = order.paid;
+  const left = order.subtotal - it.total;
+  if (left - Math.min(order.discount, left) < paid) {
+    throw new HttpError(400, `Removing this would make the total less than what has been paid (${paid}). Record a refund first.`);
+  }
+  res.locals.subject = `${it.quantity} × ${it.productName}`;
+  if (order.stockDeducted) await returnStock(order, req.user._id, 'item returned', [it]);
+  it.deleteOne();
+  await order.save();
+  res.json({ order: await populate(Order.findById(order._id)).populate('items.productType', 'name slug fields unit') });
 });
 
 // Link more files to an order; a path already linked is skipped

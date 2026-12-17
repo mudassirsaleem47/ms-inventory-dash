@@ -38,6 +38,11 @@ const orderItemSchema = new mongoose.Schema(
     unitPrice: { type: Number, required: true, min: 0 },
     total: { type: Number, default: 0 },
     specs: { type: mongoose.Schema.Types.Mixed, default: {} },
+    // Set on things the customer took later on the same order ("2 more shields"), so the
+    // order shows what was taken first and what was added, when and by whom
+    addedAt: { type: Date },
+    addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    addNote: { type: String, trim: true },
   },
   { _id: true },
 );

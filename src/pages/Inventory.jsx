@@ -1,6 +1,7 @@
 // Stock: blank cards by design number, mugs, shirts, shields, paper, ink… Quantities only
 // change through movements (purchase in, used/damaged out, adjust after counting).
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PackagePlus } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
 import { Button, Card, Drawer, EmptyRow, PageHeader, Pagination, SearchInput, Segmented, Switch, TD, TR, Table, Th } from '../components/ui.jsx';
@@ -65,7 +66,7 @@ function ItemDetail({ id, onChanged }) {
   const attrs = Object.entries(item.attributes || {});
   return (
     <>
-      <p className="font-mono text-xs text-fg-3">{item.code} · {INVENTORY_LABEL[item.category]}</p>
+      <p className="font-mono text-xs text-fg-3">{item.code} · {INVENTORY_LABEL[item.category]}{item.product?.name ? ` · ${item.product.name}` : ''}</p>
       <div className="mt-3 flex items-end justify-between">
         <p className="text-[28px] leading-none font-medium tabular-nums">{num(item.quantity)} <span className="text-base text-fg-2">{item.unit}</span></p>
         {item.lowStock && <span className="rounded-full bg-warn/15 px-2.5 py-0.5 text-xs font-medium text-warn">Low stock</span>}
@@ -97,10 +98,13 @@ function ItemDetail({ id, onChanged }) {
   );
 }
 
-const emptyItem = { code: '', name: '', category: 'card', unit: 'piece', quantity: '', reorderLevel: '', costPrice: '', salePrice: '', supplier: '' };
+const emptyItem = { code: '', name: '', product: '', category: 'other', unit: 'piece', quantity: '', reorderLevel: '', costPrice: '', salePrice: '', supplier: '' };
 
-function NewItemForm({ onSaved, onCancel }) {
-  const [f, setF] = useState(emptyItem);
+function NewItemForm({ products, productId, onSaved, onCancel }) {
+  const [f, setF] = useState(() => {
+    const p = products.find((x) => x._id === productId);
+    return p ? { ...emptyItem, product: p._id, unit: p.unit, category: p.inventoryCategory || 'other', salePrice: p.defaultPrice || '' } : emptyItem;
+  });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
@@ -110,7 +114,7 @@ function NewItemForm({ onSaved, onCancel }) {
     const n = (v) => (v === '' ? undefined : Number(v));
     try {
       const d = await api('/inventory', { method: 'POST', body: {
-        code: f.code, name: f.name, category: f.category, unit: f.unit || 'piece', supplier: f.supplier || undefined,
+        code: f.code, name: f.name, category: f.category, product: f.product || null, unit: f.unit || 'piece', supplier: f.supplier || undefined,
         quantity: n(f.quantity), reorderLevel: n(f.reorderLevel), costPrice: n(f.costPrice), salePrice: n(f.salePrice),
       } });
       toast(`${d.item.code} added to stock`);
@@ -128,6 +132,12 @@ function NewItemForm({ onSaved, onCancel }) {
         <Input id="ni-code" label="Code" required placeholder="e.g. WC-1042" value={f.code} onChange={set('code')} error={errors.code} autoFocus />
         <Select id="ni-cat" label="Category" options={INVENTORY_CATEGORIES} value={f.category} onChange={set('category')} />
       </div>
+      <Select id="ni-product" label="Sold as product" hint="its orders pick from this stock" placeholder="Not linked to a product" value={f.product}
+        options={products.map((p) => [p._id, p.name])}
+        onChange={(e) => {
+          const p = products.find((x) => x._id === e.target.value);
+          setF((x) => ({ ...x, product: e.target.value, ...(p ? { unit: p.unit, category: p.inventoryCategory || x.category, salePrice: x.salePrice || p.defaultPrice || '' } : {}) }));
+        }} />
       <Input id="ni-name" label="Name" required placeholder="e.g. Maroon card with gold border" value={f.name} onChange={set('name')} error={errors.name} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Input id="ni-unit" label="Unit" placeholder="piece, pack, ream…" value={f.unit} onChange={set('unit')} />
@@ -147,15 +157,20 @@ function NewItemForm({ onSaved, onCancel }) {
 
 export default function Inventory() {
   const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
   const [category, setCategory] = useState('all');
+  const [product, setProduct] = useState(() => params.get('product') || '');
+  const productsQ = useApi('/product-types', { all: 'true' });
+  const products = productsQ.data?.productTypes || [];
+  useEffect(() => { if (params.get('product')) setParams({}, { replace: true }); }, [params, setParams]);
   const [lowOnly, setLowOnly] = useState(false);
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [panel, setPanel] = useState(null); // { mode: 'view', id } | { mode: 'new' }
   const term = useDebounced(q);
-  useEffect(() => setPage(1), [category, lowOnly, term]);
+  useEffect(() => setPage(1), [category, product, lowOnly, term]);
 
-  const list = useApi('/inventory', { category: category === 'all' ? undefined : category, lowStock: lowOnly ? 'true' : undefined, q: term, page, limit: PAGE });
+  const list = useApi('/inventory', { product: product || undefined, category: category === 'all' ? undefined : category, lowStock: lowOnly ? 'true' : undefined, q: term, page, limit: PAGE });
   const items = list.data?.items || [];
 
   return (
@@ -169,18 +184,20 @@ export default function Inventory() {
           <Segmented label="Filter by category" value={category} onChange={setCategory} options={[['all', 'All'], ...INVENTORY_CATEGORIES]} />
           <div className="flex w-full items-center gap-4 sm:w-auto">
             <label className="flex shrink-0 items-center gap-2 text-sm text-fg-2"><Switch checked={lowOnly} onChange={setLowOnly} label="Only low stock" /> Low stock</label>
+            <Select id="inv-product" size="sm" className="w-44" aria-label="Product" placeholder="All products" value={product}
+              options={products.filter((p) => p.tracksStock || p.stock).map((p) => [p._id, p.name])} onChange={(e) => setProduct(e.target.value)} />
             <SearchInput value={q} onChange={setQ} placeholder="Code, name or supplier" className="w-full sm:w-64" />
           </div>
         </div>
         {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.loading && !list.data ? <Loading /> : (
-          <Table animKey={`${category}|${lowOnly}|${page}`} head={<>
-            <Th>Code</Th><Th>Item</Th><Th>Category</Th><Th align="right">In stock</Th><Th align="right">Cost</Th><Th align="right">Sale price</Th>
+          <Table animKey={`${category}|${product}|${lowOnly}|${page}`} head={<>
+            <Th>Code</Th><Th>Item</Th><Th>Product</Th><Th align="right">In stock</Th><Th align="right">Cost</Th><Th align="right">Sale price</Th>
           </>}>
             {items.map((it) => (
               <tr key={it._id} className={`${TR} cursor-pointer active:bg-raised`} onClick={() => setPanel({ mode: 'view', id: it._id })}>
                 <td className={`${TD} font-mono text-xs font-medium`}>{it.code}</td>
                 <td className={TD}><p className="font-medium">{it.name}</p>{it.supplier && <p className="text-xs text-fg-3">{it.supplier}</p>}</td>
-                <td className={`${TD} text-fg-2`}>{INVENTORY_LABEL[it.category]}</td>
+                <td className={`${TD} text-fg-2`}>{it.product?.name || <span className="text-fg-3">{INVENTORY_LABEL[it.category]}</span>}</td>
                 <td className={`${TD} text-right tabular-nums`}>
                   <span className={it.lowStock ? 'font-medium text-warn' : 'font-medium'}>{num(it.quantity)}</span> <span className="text-xs text-fg-3">{it.unit}</span>
                   {it.lowStock && <p className="text-xs text-warn">reorder at {num(it.reorderLevel)}</p>}
@@ -197,7 +214,7 @@ export default function Inventory() {
 
       <Drawer open={!!panel} onClose={() => setPanel(null)} title={panel?.mode === 'new' ? 'New stock item' : 'Stock item'}>
         {panel?.mode === 'view' && <ItemDetail key={panel.id} id={panel.id} onChanged={list.reload} />}
-        {panel?.mode === 'new' && <NewItemForm onSaved={(it) => { list.reload(); setPanel({ mode: 'view', id: it._id }); }} onCancel={() => setPanel(null)} />}
+        {panel?.mode === 'new' && <NewItemForm products={products} productId={product} onSaved={(it) => { list.reload(); setPanel({ mode: 'view', id: it._id }); }} onCancel={() => setPanel(null)} />}
       </Drawer>
     </>
   );

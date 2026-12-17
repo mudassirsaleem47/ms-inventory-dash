@@ -46,6 +46,11 @@ const DESCRIBE = {
   'POST /api/orders/:id/files': (req, b) => ({ area: 'order', action: 'order.files',
     summary: `Linked ${b.added} file${b.added === 1 ? '' : 's'} to order ${b.order.orderNo}: ${b.order.files.slice(-b.added).map((f) => f.name).join(', ')}`,
     ref: b.order.orderNo, target: b.order._id }),
+  'POST /api/orders/:id/add-items': (req, b) => ({ area: 'order', action: 'order.add',
+    summary: `Added to order ${b.order.orderNo}${custOf(b.order)}: ${b.order.items.slice(-b.added).map((it) => `${it.quantity} × ${it.productName}${it.inventoryCode ? ` ${it.inventoryCode}` : ''}`).join(', ')}${req.body.note ? ` (${req.body.note})` : ''}, total now ${rs(b.order.total)}`,
+    ref: b.order.orderNo, target: b.order._id, amount: b.order.items.slice(-b.added).reduce((n, it) => n + it.total, 0) }),
+  'DELETE /api/orders/:id/items/:itemId': (req, b, l) => ({ area: 'order', action: 'order.remove-item',
+    summary: `Took ${l.subject || 'an added item'} off order ${b.order.orderNo}, total now ${rs(b.order.total)}`, ref: b.order.orderNo, target: b.order._id }),
   'DELETE /api/orders/:id/files/:fileId': (req, b, l) => ({ area: 'order', action: 'order.unlink',
     summary: `Unlinked ${l.subject || 'a file'} from order ${b.order.orderNo}`, ref: b.order.orderNo, target: b.order._id }),
   'DELETE /api/orders/:id': (req, b) => ({ area: 'order', action: 'order.delete',
@@ -73,8 +78,8 @@ const DESCRIBE = {
   'PATCH /api/expenses/:id': (req, b) => ({ area: 'expense', action: 'expense.update', summary: `Edited ${b.expense.category} expense, now ${rs(b.expense.amount)}`, target: b.expense._id, amount: b.expense.amount }),
   'DELETE /api/expenses/:id': (req, b, l) => ({ area: 'expense', action: 'expense.delete', summary: `Deleted ${l.subject || 'an'} expense of ${rs(l.amount)}`, amount: l.amount }),
 
-  'POST /api/product-types': (req, b) => ({ area: 'product', action: 'product.create', summary: `Added product ${b.productType.name}`, ref: b.productType.name, target: b.productType._id }),
-  'PATCH /api/product-types/:id': (req, b) => ({ area: 'product', action: 'product.update', summary: `Edited product ${b.productType.name} (${Object.keys(req.body).join(', ')})`, ref: b.productType.name, target: b.productType._id }),
+  'POST /api/product-types': (req, b) => ({ area: 'product', action: 'product.create', summary: `Added product ${b.productType.name}${b.stock?.length ? ` with ${b.stock.length} stock item${b.stock.length === 1 ? '' : 's'}` : ''}`, ref: b.productType.name, target: b.productType._id }),
+  'PATCH /api/product-types/:id': (req, b) => ({ area: 'product', action: 'product.update', summary: `Edited product ${b.productType.name} (${Object.keys(req.body).filter((k) => k !== 'stock').join(', ')})${req.body.stock ? `, ${b.stock.length} stock item${b.stock.length === 1 ? '' : 's'}` : ''}`, ref: b.productType.name, target: b.productType._id }),
 
   'PUT /api/rates': (req) => {
     const parts = [];

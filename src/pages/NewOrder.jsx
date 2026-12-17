@@ -3,7 +3,7 @@
 // design and the couple's details, a shield for the recipient and award…).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronDown, Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
+import { ChevronDown, CopyPlus, PackagePlus, Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
 import Leader from '../components/Leader.jsx';
 import { Avatar, Button, Card, CardHead, ICON, PageHeader, Segmented } from '../components/ui.jsx';
 import { ErrorState, Input, Loading, Select, Textarea } from '../components/forms.jsx';
@@ -12,7 +12,7 @@ import LinkedFiles from '../components/LinkedFiles.jsx';
 import { fileNameOf } from '../lib/fileHelper.js';
 import { api, useApi, useDebounced } from '../lib/api.js';
 import { CUSTOMER_TYPES, PAYMENT_METHODS } from '../lib/shop.js';
-import { money } from '../lib/format.js';
+import { fmtDate, fmtDateTime, money } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import { play } from '../lib/sound.js';
 import { confirm } from '../lib/confirm.js';
@@ -133,12 +133,13 @@ function CustomerPicker({ value, onChange, errors }) {
 }
 
 // ---------- One item ----------
-function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors }) {
+function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors, idPrefix = 'i', errPrefix = 'items', title, badge }) {
   const type = types.find((t) => t._id === item.productType);
-  const stock = useApi('/inventory', { category: type?.inventoryCategory, limit: 200 }, { enabled: !!type?.inventoryCategory });
+  const usesStock = !!type && (type.tracksStock || !!type.inventoryCategory);
+  const stock = useApi('/inventory', { product: type?._id, category: type?.inventoryCategory || undefined, limit: 200 }, { enabled: usesStock });
   const stockItems = stock.data?.items || [];
   const chosenStock = stockItems.find((s) => s.code === item.inventoryCode);
-  const err = (k) => errors[`items.${index}.${k}`];
+  const err = (k) => errors[`${errPrefix}.${index}.${k}`];
   const set = (patch) => onChange({ ...item, ...patch });
   const price = item.unitPrice !== '' ? Number(item.unitPrice) : (chosenStock?.salePrice || type?.defaultPrice || 0);
 
@@ -148,8 +149,11 @@ function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors 
   return (
     <Card>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-medium">Item {index + 1}{type ? ` · ${type.name}` : ''}</h2>
-        {canRemove && <Button size="icon" variant="ghost" onClick={onRemove} aria-label={`Remove item ${index + 1}`}><Trash2 {...ICON} /></Button>}
+        <div className="min-w-0">
+          <h2 className="text-base font-medium">{title || 'Item'} {index + 1}{type ? ` · ${type.name}` : ''}</h2>
+          {badge}
+        </div>
+        {canRemove && <Button size="icon" variant="ghost" onClick={onRemove} aria-label={`Remove ${(title || 'item').toLowerCase()} ${index + 1}`}><Trash2 {...ICON} /></Button>}
       </div>
 
       <div className="mt-4">
@@ -171,8 +175,8 @@ function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors 
       {type && (
         <div className="animate-rise">
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            {type.inventoryCategory && (
-              <Select id={`i${index}-stock`} className="sm:col-span-2"
+            {usesStock && (
+              <Select id={`${idPrefix}${index}-stock`} className="sm:col-span-2"
                 label={type.slug === 'wedding-card' ? 'Card design number' : 'From stock'}
                 hint={chosenStock ? `${chosenStock.quantity} ${chosenStock.unit} in stock` : undefined}
                 placeholder={stock.loading ? 'Loading stock…' : type.slug === 'wedding-card' ? 'Choose the design from the sample book' : 'Not from stock'}
@@ -180,11 +184,11 @@ function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors 
                 value={item.inventoryCode} error={err('inventoryCode')}
                 onChange={(e) => set({ inventoryCode: e.target.value, unitPrice: '' })} />
             )}
-            <Input id={`i${index}-qty`} label={`Quantity (${type.unit})`} required type="number" min={type.minQuantity}
+            <Input id={`${idPrefix}${index}-qty`} label={`Quantity (${type.unit})`} required type="number" min={type.minQuantity}
               hint={type.minQuantity > 1 ? `minimum ${type.minQuantity}` : undefined}
               value={item.quantity} error={err('quantity')}
               onChange={(e) => set({ quantity: e.target.value === '' ? '' : Number(e.target.value) })} />
-            <Input id={`i${index}-price`} label={`Price per ${type.unit}`} type="number" min="0"
+            <Input id={`${idPrefix}${index}-price`} label={`Price per ${type.unit}`} type="number" min="0"
               placeholder={String(chosenStock?.salePrice || type.defaultPrice || 0)} hint="leave empty for the usual price"
               value={item.unitPrice} onChange={(e) => set({ unitPrice: e.target.value === '' ? '' : Number(e.target.value) })} />
           </div>
@@ -194,14 +198,14 @@ function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors 
               <legend className="mb-3 text-xs font-medium text-fg-3">{group || 'Details'}</legend>
               <div className="grid gap-4 sm:grid-cols-2">
                 {fields.map((f) => (
-                  <SpecField key={f.key} id={`i${index}-${f.key}`} field={f} value={item.specs[f.key]} error={err(`specs.${f.key}`)}
+                  <SpecField key={f.key} id={`${idPrefix}${index}-${f.key}`} field={f} value={item.specs[f.key]} error={err(`specs.${f.key}`)}
                     onChange={(v) => set({ specs: { ...item.specs, [f.key]: v } })} />
                 ))}
               </div>
             </fieldset>
           ))}
 
-          <Textarea id={`i${index}-desc`} className="mt-6" label="Anything else for this item" rows={2}
+          <Textarea id={`${idPrefix}${index}-desc`} className="mt-6" label="Anything else for this item" rows={2}
             value={item.description} onChange={(e) => set({ description: e.target.value })} />
 
           <p className="mt-4 text-right text-sm text-fg-2">
@@ -223,11 +227,68 @@ function formFromOrder(o) {
   return {
     customer: o.customer ? { id: o.customer._id, name: o.customer.name, phone: o.customer.phone, organization: o.customer.organization } : {},
     items: o.items.map((it) => ({
-      key: ++itemSeq, productType: it.productType?._id || it.productType, inventoryCode: it.inventoryCode || '',
+      key: ++itemSeq, _id: it._id, productType: it.productType?._id || it.productType, inventoryCode: it.inventoryCode || '',
+      addedAt: it.addedAt, addedByName: it.addedBy?.name, addNote: it.addNote,
       quantity: it.quantity, unitPrice: it.unitPrice, description: it.description || '', specs: it.specs || {},
     })),
     details: { dueDate: o.dueDate ? String(o.dueDate).slice(0, 10) : '', priority: o.priority || 'normal', discount: o.discount || '', notes: o.notes || '' },
   };
+}
+
+// Editing: the customer took more on the same order ("they took 20 shields, now 2 more").
+// These are saved as their own lines with the date, so the order shows what came first and
+// what was added later. "Same as" copies an item already on the order.
+function AddMore({ order, items, extra, setExtra, note, setNote, types, errors, focus }) {
+  const ref = useRef(null);
+  // Came from the order's "Took more" button: bring this card into view
+  useEffect(() => {
+    if (focus) setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 350);
+  }, [focus]);
+  const name = (it) => {
+    const t = types.find((x) => x._id === it.productType);
+    return t ? `${t.name}${it.inventoryCode ? ` ${it.inventoryCode}` : ''}` : null;
+  };
+  const sources = items.filter((it) => name(it))
+    .filter((it, i, list) => list.findIndex((x) => name(x) === name(it) && x.unitPrice === it.unitPrice) === i);
+  const copy = (it) => setExtra((list) => [...list, {
+    ...newItem(), productType: it.productType, inventoryCode: it.inventoryCode, unitPrice: it.unitPrice,
+    description: it.description, specs: { ...it.specs }, quantity: '',
+  }]);
+  const later = order.status === 'delivered' ? 'It was delivered, but they can still take more on it.' : '';
+  return (
+    <div ref={ref} className="scroll-mt-24">
+    <Card className={extra.length || focus ? 'ring-1 ring-gold/40' : ''}>
+      <CardHead title="Customer took more" meta={`Add what they took later on this order. It's kept apart with today's date, so you can see what they took first and what came after. ${later}`.trim()} />
+      {sources.length > 0 && (
+        <div className="mt-4">
+          <p className="mb-2 text-xs text-fg-3">More of the same</p>
+          <div className="flex flex-wrap gap-2">
+            {sources.map((it) => (
+              <Button key={it.key} size="sm" variant="soft" icon={CopyPlus} onClick={() => copy(it)}>{name(it)}</Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {extra.length > 0 && (
+        <div className="mt-5 space-y-4">
+          {extra.map((it, i) => (
+            <div key={it.key} className="animate-rise">
+              <ItemEditor item={it} index={i} types={types} errors={errors} idPrefix="x" errPrefix="extra" title="Added item" canRemove
+                badge={<p className="mt-0.5 text-xs text-gold-ink">Will be added today</p>}
+                onChange={(next) => setExtra((list) => list.map((x) => (x.key === it.key ? next : x)))}
+                onRemove={() => setExtra((list) => list.filter((x) => x.key !== it.key))} />
+            </div>
+          ))}
+          <Input id="extra-note" label="Note" hint="optional" placeholder="e.g. Came back for 2 more, same design" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+      )}
+      <div className="mt-4"><Button icon={PackagePlus} onClick={() => setExtra((list) => [...list, newItem()])}>Something else</Button></div>
+      {order.stockDeducted && extra.some((it) => it.inventoryCode) && (
+        <p className="mt-3 text-xs text-fg-3">This order is already past printing, so the added items come out of stock as soon as you save.</p>
+      )}
+    </Card>
+    </div>
+  );
 }
 
 export default function NewOrder() {
@@ -257,12 +318,15 @@ function OrderForm({ order }) {
     : { customer: {}, items: [newItem()], details: EMPTY_DETAILS, advance: { amount: '', method: 'cash' }, files: [] }));
   const [start] = useState(() => {
     const d = getDraft(draftId)?.value;
-    if (d?.items) itemSeq = Math.max(itemSeq, ...d.items.map((i) => i.key || 0));
+    if (d?.items) itemSeq = Math.max(itemSeq, ...d.items.map((i) => i.key || 0), ...(d.extra || []).map((i) => i.key || 0));
     return d ? { ...base, ...d } : base;
   });
   const [customer, setCustomer] = useState(start.customer);
   const [items, setItems] = useState(start.items);
   const [details, setDetails] = useState(start.details);
+  // Editing: what the customer took later on this order ("2 more"), saved apart with today's date
+  const [extra, setExtra] = useState(start.extra || []);
+  const [extraNote, setExtraNote] = useState(start.extraNote || '');
   const restoredDraft = start !== base;
 
   // Coming from a calculator: /orders/new?product=wedding-card&qty=400&price=89&note=…
@@ -295,23 +359,24 @@ function OrderForm({ order }) {
   // Live totals (the server recalculates and is the source of truth)
   const [stockPrices, setStockPrices] = useState({});
   useEffect(() => {
-    const codes = items.map((i) => i.inventoryCode).filter((c) => c && !(c in stockPrices));
+    const codes = [...items, ...extra].map((i) => i.inventoryCode).filter((c) => c && !(c in stockPrices));
     codes.forEach((code) => api(`/inventory/${encodeURIComponent(code)}`).then((d) => setStockPrices((p) => ({ ...p, [code]: d.item.salePrice }))).catch(() => {}));
-  }, [items, stockPrices]);
+  }, [items, extra, stockPrices]);
 
   const lineTotal = (it) => {
     const t = types.find((x) => x._id === it.productType);
     const price = it.unitPrice !== '' ? Number(it.unitPrice) : (stockPrices[it.inventoryCode] || t?.defaultPrice || 0);
     return (Number(it.quantity) || 0) * price;
   };
-  const subtotal = items.reduce((s, it) => s + lineTotal(it), 0);
+  const extraTotal = extra.reduce((s, it) => s + lineTotal(it), 0);
+  const subtotal = items.reduce((s, it) => s + lineTotal(it), 0) + extraTotal;
   const discount = Math.min(Number(details.discount) || 0, subtotal);
   const total = subtotal - discount;
   const adv = editing ? 0 : Number(advance.amount) || 0;
   const paid = order?.paid || 0;
 
-  const value = editing ? { customer, items, details } : { customer, items, details, advance, files };
-  const emptyValue = editing ? { customer: base.customer, items: base.items, details: base.details } : base;
+  const value = editing ? { customer, items, details, extra, extraNote } : { customer, items, details, advance, files };
+  const emptyValue = editing ? { customer: base.customer, items: base.items, details: base.details, extra: [], extraNote: '' } : base;
   useDraft({
     id: draftId, kind: editing ? 'order-edit' : 'order', path: editing ? `/orders/${order._id}/edit` : `/orders/new?draft=${draftId}`,
     title: editing ? `Order ${order.orderNo}${customer.name ? ` · ${customer.name}` : ''}` : customer.name ? `Order for ${customer.name}` : 'New order',
@@ -334,6 +399,10 @@ function OrderForm({ order }) {
     if (!customer.id && !customer.isNew) er.customer = 'Pick a customer or add a new one';
     if (customer.isNew && !customer.name?.trim()) er['newCustomer.name'] = 'Enter the customer name';
     items.forEach((it, i) => { if (!it.productType) er[`items.${i}.productType`] = 'Choose what is being ordered'; });
+    extra.forEach((it, i) => {
+      if (!it.productType) er[`extra.${i}.productType`] = 'Choose what they took';
+      if (!(Number(it.quantity) > 0)) er[`extra.${i}.quantity`] = 'How many did they take?';
+    });
     if (adv > total) er.advance = 'Advance is more than the total';
     if (editing && total < paid) er.discount = `The total can't be less than what is already paid (${money(paid)})`;
     if (Object.keys(er).length) { setErrors(er); setFormError('Please fill in the highlighted fields'); play('error'); return; }
@@ -341,6 +410,7 @@ function OrderForm({ order }) {
     const body = {
       ...(customer.id ? { customer: customer.id } : { newCustomer: { name: customer.name.trim(), phone: customer.phone || undefined, type: customer.type || 'individual', organization: customer.organization || undefined } }),
       items: items.map((it) => ({
+        ...(it._id ? { _id: it._id } : {}),
         productType: it.productType,
         inventoryCode: it.inventoryCode || undefined,
         quantity: Number(it.quantity) || 0,
@@ -356,6 +426,14 @@ function OrderForm({ order }) {
       ...(adv > 0 ? { advance: { amount: adv, method: advance.method } } : {}),
     };
     if (itemsLocked) delete body.items;
+    const extraBody = extra.length ? {
+      items: extra.map((it) => ({
+        productType: it.productType, inventoryCode: it.inventoryCode || undefined, quantity: Number(it.quantity) || 0,
+        unitPrice: it.unitPrice === '' ? undefined : Number(it.unitPrice), description: it.description || undefined,
+        specs: Object.fromEntries(Object.entries(it.specs).filter(([, v]) => v !== '' && v !== undefined && !(Array.isArray(v) && !v.length))),
+      })),
+      note: extraNote.trim() || undefined,
+    } : null;
 
     setSaving(true);
     try {
@@ -365,11 +443,22 @@ function OrderForm({ order }) {
         if (body.newCustomer) body.customer = (await api('/customers', { method: 'POST', body: body.newCustomer })).customer._id;
         delete body.newCustomer;
         saved = (await api(`/orders/${order._id}`, { method: 'PATCH', body })).order;
+        if (extraBody) {
+          try {
+            saved = (await api(`/orders/${order._id}/add-items`, { method: 'POST', body: extraBody })).order;
+          } catch (err) {
+            // the rest was saved; show what's wrong with the added things
+            const fe = Object.fromEntries(Object.entries(err.fieldErrors || {}).map(([k, v]) => [k.replace(/^items\./, 'extra.'), v]));
+            err.fieldErrors = fe;
+            err.message = `Other changes were saved, but the added items were not: ${err.message}`;
+            throw err;
+          }
+        }
       } else {
         saved = (await api('/orders', { method: 'POST', body })).order;
       }
       discardDraft(draftId);
-      toast(editing ? `Order ${saved.orderNo} updated` : `Order ${saved.orderNo} saved`);
+      toast(editing ? `Order ${saved.orderNo} updated${extra.length ? `, ${extra.length} item${extra.length === 1 ? '' : 's'} added` : ''}` : `Order ${saved.orderNo} saved`);
       navigate(`/orders?open=${saved.orderNo}`);
     } catch (err) {
       setErrors(err.fieldErrors || {});
@@ -406,16 +495,21 @@ function OrderForm({ order }) {
           </Card>
 
           {itemsLocked && (
-            <p className="rounded-2xl bg-raised px-4 py-3 text-sm text-fg-2">This order is already {order.status === 'cancelled' ? 'cancelled' : 'in printing or done'}, so its items and prices can't change. You can still change the customer, date, discount and notes.</p>
+            <p className="rounded-2xl bg-raised px-4 py-3 text-sm text-fg-2">This order is already {order.status === 'cancelled' ? 'cancelled' : 'in printing or done'}, so its items and prices can't change. You can still{order.status === 'cancelled' ? '' : ' add what the customer took later (below), and'} change the customer, date, discount and notes.</p>
           )}
           <fieldset disabled={itemsLocked} className={`space-y-6 ${itemsLocked ? 'opacity-60' : ''}`}>
           {items.map((it, i) => (
             <ItemEditor key={it.key} item={it} index={i} types={types} errors={errors} canRemove={items.length > 1}
+              badge={it.addedAt && <p className="mt-0.5 text-xs text-gold-ink">Added later · {fmtDateTime(it.addedAt)}{it.addedByName ? ` · ${it.addedByName}` : ''}{it.addNote ? ` · ${it.addNote}` : ''}</p>}
               onChange={(next) => setItems((list) => list.map((x) => (x.key === it.key ? next : x)))}
               onRemove={() => setItems((list) => list.filter((x) => x.key !== it.key))} />
           ))}
-          <Button icon={Plus} onClick={() => setItems((list) => [...list, newItem()])}>Add another item</Button>
+          {!editing && <Button icon={Plus} onClick={() => setItems((list) => [...list, newItem()])}>Add another item</Button>}
           </fieldset>
+
+          {editing && order.status !== 'cancelled' && (
+            <AddMore order={order} items={items} extra={extra} setExtra={setExtra} note={extraNote} setNote={setExtraNote} types={types} errors={errors} focus={params.get('more') === '1'} />
+          )}
 
           <Card>
             <CardHead title="Delivery and notes" />
@@ -452,7 +546,12 @@ function OrderForm({ order }) {
           <div className="mt-4 space-y-2 text-sm">
             {items.map((it, i) => {
               const t = types.find((x) => x._id === it.productType);
-              return <Leader key={it.key} label={<span className="text-fg-2">{t ? `${t.name}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${Number(it.quantity) || 0}` : `Item ${i + 1}`}</span>} value={money(lineTotal(it))} />;
+              return <Leader key={it.key} label={<span className="text-fg-2">{t ? `${t.name}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${Number(it.quantity) || 0}` : `Item ${i + 1}`}{it.addedAt ? <span className="text-xs text-fg-3"> · added {fmtDate(it.addedAt)}</span> : null}</span>} value={money(lineTotal(it))} />;
+            })}
+            {extra.length > 0 && <p className="pt-2 text-xs font-medium text-gold-ink">Adding now</p>}
+            {extra.map((it, i) => {
+              const t = types.find((x) => x._id === it.productType);
+              return <Leader key={it.key} label={<span className="text-fg-2">+ {t ? `${t.name}${it.inventoryCode ? ` ${it.inventoryCode}` : ''} × ${Number(it.quantity) || 0}` : `Added item ${i + 1}`}</span>} value={money(lineTotal(it))} />;
             })}
           </div>
           <div className="my-4 border-t border-dashed border-line-strong" />

@@ -147,7 +147,7 @@ export async function makeBill(order, payments = []) {
 
   order.items.forEach((it, i) => {
     const name = `${it.productName}${it.inventoryCode ? ` - Design ${it.inventoryCode}` : ''}`;
-    const sub = [specLine(it), it.description].filter(Boolean).join('  ·  ');
+    const sub = [it.addedAt ? `Added later on ${date(it.addedAt)}` : '', specLine(it), it.description].filter(Boolean).join('  ·  ');
     doc.setFontSize(8);
     const subLines = sub ? doc.splitTextToSize(clean(sub), col.qty - col.item - 14) : [];
     const rowH = 9 + subLines.length * 3.8;

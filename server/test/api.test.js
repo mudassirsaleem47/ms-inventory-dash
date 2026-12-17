@@ -450,3 +450,101 @@ test('activity log: only the owner can read it, not a manager or staff', async (
   assert.equal((await api('GET', '/activity', null, staffToken)).status, 403);
   assert.equal((await api('GET', '/activity')).status, 200);
 });
+
+test('products keep their own stock: asked on the product form, used by orders', async () => {
+  // A new product with two designs in stock
+  let r = await api('POST', '/product-types', {
+    name: 'Visiting Card', unit: 'card', defaultPrice: 3, minQuantity: 100,
+    stock: [
+      { code: 'vc-matte', name: 'Matte 350 gsm', quantity: 5000, costPrice: 1, salePrice: 3, reorderLevel: 1000 },
+      { code: 'VC-UV', name: 'Glossy UV', quantity: 500, costPrice: 2, salePrice: 5, reorderLevel: 1000 },
+    ],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const vc = r.body.productType;
+  assert.equal(vc.tracksStock, true);
+  assert.deepEqual(r.body.stock.map((s) => [s.code, s.quantity, s.unit]), [['VC-MATTE', 5000, 'card'], ['VC-UV', 500, 'card']]);
+  const uvId = r.body.stock[1]._id;
+
+  // The products list shows how much stock each has, and what is low
+  const listed = (await api('GET', '/product-types')).body.productTypes.find((t) => t._id === vc._id);
+  assert.deepEqual([listed.stock.items, listed.stock.quantity, listed.stock.low, listed.stock.value], [2, 5500, 1, 6000]);
+
+  // A code already used elsewhere is refused before anything is saved
+  r = await api('POST', '/product-types', { name: 'Clash', stock: [{ code: 'VC-UV', name: 'x' }] });
+  assert.equal(r.status, 400);
+  assert.match(JSON.stringify(r.body.details), /already used by Visiting Card/);
+  assert.equal((await api('GET', '/product-types?all=true')).body.productTypes.some((t) => t.name === 'Clash'), false);
+
+  // Edit: change a price, drop Matte (hidden, history kept), add a new one
+  r = await api('PATCH', `/product-types/${vc._id}`, { stock: [
+    { _id: uvId, code: 'VC-UV', name: 'Glossy UV, both sides', costPrice: 2, salePrice: 6, reorderLevel: 100, quantity: 99999 },
+    { code: 'VC-KRAFT', name: 'Kraft paper', quantity: 200, costPrice: 3, salePrice: 8 },
+  ] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.stock.map((s) => [s.code, s.name, s.quantity, s.salePrice]),
+    [['VC-KRAFT', 'Kraft paper', 200, 8], ['VC-UV', 'Glossy UV, both sides', 500, 6]]); // quantity isn't overwritten by an edit
+  const matte = (await api('GET', '/inventory/VC-MATTE')).body;
+  assert.equal(matte.item.active, false);
+  assert.equal(matte.movements[0].reason, 'Opening stock');
+
+  // The order form lists this product's stock, and an order takes from it at printing
+  const forOrder = (await api('GET', `/inventory?product=${vc._id}`)).body.items.map((i) => i.code);
+  assert.deepEqual(forOrder.sort(), ['VC-KRAFT', 'VC-UV']);
+  const o = (await api('POST', '/orders', { newCustomer: { name: 'Card Buyer' }, items: [{ productType: vc._id, inventoryCode: 'VC-UV', quantity: 200 }] })).body.order;
+  assert.equal(o.total, 1200); // uses the stock item's sale price
+  for (const s of ['designing', 'proof_sent', 'approved', 'printing']) await api('POST', `/orders/${o._id}/status`, { status: s });
+  assert.equal((await api('GET', '/inventory/VC-UV')).body.item.quantity, 300);
+  // Inventory shows which product an item belongs to
+  assert.equal((await api('GET', '/inventory?q=VC-UV')).body.items[0].product.name, 'Visiting Card');
+});
+
+test('a customer takes more on the same order: added apart, with stock and totals', async () => {
+  let r = await api('POST', '/product-types', { name: 'Shield', unit: 'shield', defaultPrice: 1500,
+    stock: [{ code: 'SH-GOLD', name: 'Gold shield', quantity: 30, costPrice: 800, salePrice: 1500 }] });
+  const shield = r.body.productType;
+  r = await api('POST', '/orders', { newCustomer: { name: 'City School' }, items: [{ productType: shield._id, inventoryCode: 'SH-GOLD', quantity: 20 }],
+    advance: { amount: 30000 } });
+  const o = r.body.order;
+  assert.equal(o.total, 30000);
+  for (const s of ['approved', 'printing', 'ready', 'delivered']) await api('POST', `/orders/${o._id}/status`, { status: s });
+  assert.equal((await api('GET', '/inventory/SH-GOLD')).body.item.quantity, 10);
+
+  // Delivered, then they come back for 2 more
+  r = await api('POST', `/orders/${o._id}/add-items`, { items: [{ productType: shield._id, inventoryCode: 'SH-GOLD', quantity: 2 }], note: 'Came back for 2 more' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const after = r.body.order;
+  assert.equal(after.items.length, 2);
+  assert.equal(after.items[0].addedAt, undefined);
+  assert.ok(after.items[1].addedAt);
+  assert.equal(after.items[1].addedBy.name, 'Owner');
+  assert.equal(after.items[1].addNote, 'Came back for 2 more');
+  assert.deepEqual([after.total, after.paid, after.balance], [33000, 30000, 3000]);
+  assert.equal((await api('GET', '/inventory/SH-GOLD')).body.item.quantity, 8); // stock taken right away
+
+  const log = (await api('GET', '/activity?q=Added to order')).body.entries[0];
+  assert.match(log.summary, /Added to order .*2 × Shield SH-GOLD \(Came back for 2 more\), total now Rs 33,000/);
+
+  // The first items can't be taken off here; an added one can, and its stock comes back
+  assert.equal((await api('DELETE', `/orders/${o._id}/items/${after.items[0]._id}`)).status, 409);
+  r = await api('DELETE', `/orders/${o._id}/items/${after.items[1]._id}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.order.total, 30000);
+  assert.equal((await api('GET', '/inventory/SH-GOLD')).body.item.quantity, 10);
+
+  // Not below what was paid: pay for the add-on, then removing it is refused
+  r = await api('POST', `/orders/${o._id}/add-items`, { items: [{ productType: shield._id, quantity: 1, unitPrice: 1000 }] });
+  await api('POST', `/orders/${o._id}/payments`, { amount: 1000 });
+  assert.equal((await api('DELETE', `/orders/${o._id}/items/${r.body.order.items[1]._id}`)).status, 400);
+
+  // Editing early keeps an added line marked as added
+  const early = (await api('POST', '/orders', { newCustomer: { name: 'Early' }, items: [{ productType: shield._id, quantity: 3 }] })).body.order;
+  const more = (await api('POST', `/orders/${early._id}/add-items`, { items: [{ productType: shield._id, quantity: 1 }] })).body.order;
+  r = await api('PATCH', `/orders/${early._id}`, { items: more.items.map((it) => ({ _id: it._id, productType: shield._id, quantity: it.quantity + 1 })) });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.order.items.map((it) => [it.quantity, !!it.addedAt]), [[4, false], [2, true]]);
+
+  // A cancelled order takes nothing more
+  await api('POST', `/orders/${early._id}/status`, { status: 'cancelled' });
+  assert.equal((await api('POST', `/orders/${early._id}/add-items`, { items: [{ productType: shield._id, quantity: 1 }] })).status, 409);
+});

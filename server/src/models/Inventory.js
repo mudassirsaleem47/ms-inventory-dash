@@ -12,7 +12,10 @@ const inventoryItemSchema = new mongoose.Schema(
     // Shop code, e.g. the wedding card design number "WC-1042" from the sample book
     code: { type: String, required: true, unique: true, uppercase: true, trim: true },
     name: { type: String, required: true, trim: true },
-    category: { type: String, enum: INVENTORY_CATEGORIES, required: true },
+    category: { type: String, enum: INVENTORY_CATEGORIES, default: 'other' },
+    // The product this stock is sold as (e.g. design 1663 → Wedding Card). Set from the
+    // product's form, so adding a product also records what stock it has.
+    product: { type: mongoose.Schema.Types.ObjectId, ref: 'ProductType', index: true },
     unit: { type: String, default: 'piece', trim: true }, // piece, pack, ream, sheet, litre…
     quantity: { type: Number, default: 0 },
     reorderLevel: { type: Number, default: 0, min: 0 }, // warn when quantity falls to this

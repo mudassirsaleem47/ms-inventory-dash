@@ -10,7 +10,8 @@ export const inventoryRouter = Router();
 const itemBody = z.object({
   code: z.string().trim().min(1).max(40),
   name: z.string().trim().min(2),
-  category: z.enum(INVENTORY_CATEGORIES),
+  category: z.enum(INVENTORY_CATEGORIES).default('other'),
+  product: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(),
   unit: z.string().trim().default('piece'),
   quantity: z.number().min(0).default(0), // opening stock, only on create
   reorderLevel: z.number().min(0).default(0),
@@ -24,15 +25,21 @@ const itemBody = z.object({
 inventoryRouter.get('/', async (req, res) => {
   const { page, limit, skip } = paging(req.query, { max: 200, def: 50 });
   const filter = {};
-  if (req.query.category) filter.category = req.query.category;
+  // A product's stock: items linked to it, plus (for older products) unlinked items of its category
+  if (req.query.product) {
+    filter.$or = [{ product: req.query.product }, ...(req.query.category ? [{ category: req.query.category, product: null }] : [])];
+  } else if (req.query.category) filter.category = req.query.category;
   if (req.query.active !== 'all') filter.active = true;
   if (req.query.q) {
     const rx = new RegExp(escapeRegex(String(req.query.q)), 'i');
-    filter.$or = [{ code: rx }, { name: rx }, { supplier: rx }];
+    const text = [{ code: rx }, { name: rx }, { supplier: rx }];
+    if (filter.$or) filter.$and = [{ $or: filter.$or }, { $or: text }];
+    else filter.$or = text;
+    if (filter.$and) delete filter.$or;
   }
   if (req.query.lowStock === 'true') filter.$expr = { $lte: ['$quantity', '$reorderLevel'] };
   const [items, total] = await Promise.all([
-    InventoryItem.find(filter).sort({ category: 1, code: 1 }).skip(skip).limit(limit),
+    InventoryItem.find(filter).sort({ category: 1, code: 1 }).skip(skip).limit(limit).populate('product', 'name'),
     InventoryItem.countDocuments(filter),
   ]);
   res.json({ items, total, page, limit });
@@ -41,7 +48,7 @@ inventoryRouter.get('/', async (req, res) => {
 // Look up by code too, e.g. GET /api/inventory/WC-1042
 inventoryRouter.get('/:id', async (req, res) => {
   const byId = /^[a-f\d]{24}$/i.test(req.params.id);
-  const item = await InventoryItem.findOne(byId ? { _id: req.params.id } : { code: req.params.id.toUpperCase() });
+  const item = await InventoryItem.findOne(byId ? { _id: req.params.id } : { code: req.params.id.toUpperCase() }).populate('product', 'name');
   if (!item) throw notFound('Inventory item');
   const movements = await StockMovement.find({ item: item._id }).sort({ createdAt: -1 }).limit(30)
     .populate('order', 'orderNo').populate('by', 'name');

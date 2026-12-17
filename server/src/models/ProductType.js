@@ -29,6 +29,8 @@ const productTypeSchema = new mongoose.Schema(
     minQuantity: { type: Number, min: 1, default: 1 },
     // Which inventory category this job usually draws from (e.g. wedding cards → "card")
     inventoryCategory: { type: String, trim: true },
+    // Keeps its own stock: designs / sizes / colours, each an InventoryItem linked to it
+    tracksStock: { type: Boolean, default: false },
     fields: [fieldSchema],
     active: { type: Boolean, default: true },
   },

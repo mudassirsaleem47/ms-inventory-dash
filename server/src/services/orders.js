@@ -53,10 +53,10 @@ export async function buildItems(rawItems) {
 }
 
 // Take stock for every item that uses an inventory item. All or nothing.
-async function deductStock(order, userId) {
+export async function deductStock(order, userId, items = order.items) {
   const done = [];
   try {
-    for (const it of order.items) {
+    for (const it of items) {
       if (!it.inventoryItem) continue;
       await moveStock(it.inventoryItem, -it.quantity, { type: 'out', reason: `Order ${order.orderNo}`, order: order._id, by: userId });
       done.push(it);
@@ -69,8 +69,8 @@ async function deductStock(order, userId) {
   }
 }
 
-async function returnStock(order, userId, why = 'cancelled') {
-  for (const it of order.items) {
+export async function returnStock(order, userId, why = 'cancelled', items = order.items) {
+  for (const it of items) {
     if (!it.inventoryItem) continue;
     await moveStock(it.inventoryItem, it.quantity, { type: 'in', reason: `Order ${order.orderNo} ${why}`, order: order._id, by: userId });
   }

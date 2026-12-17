@@ -38,7 +38,8 @@ function withKeys(fields) {
 }
 
 const blankField = (type = 'text') => ({ uid: uid(), isNew: true, key: '', label: '', type, options: [], required: false, group: '', placeholder: '' });
-const blankProduct = { name: '', description: '', unit: 'piece', defaultPrice: '', minQuantity: 1, inventoryCategory: '', active: true, fields: [] };
+const blankProduct = { name: '', description: '', unit: 'piece', defaultPrice: '', minQuantity: 1, inventoryCategory: '', active: true, fields: [], tracksStock: false, stock: [] };
+const blankStock = () => ({ uid: uid(), _id: undefined, code: '', name: '', quantity: '', costPrice: '', salePrice: '', reorderLevel: '' });
 
 function OptionsEditor({ options, onChange, error, id }) {
   const [draft, setDraft] = useState('');
@@ -106,6 +107,62 @@ function FieldCard({ field, index, count, groups, errors, onChange, onMove, onDu
   );
 }
 
+// The product's stock, asked right on its form: each design / size / colour with how many
+// are in the shop, what they cost us, what we sell them for, and when to buy more.
+function StockEditor({ product, onChange, errors }) {
+  const rows = product.stock;
+  const unit = product.unit || 'piece';
+  const set = (row, patch) => onChange({ stock: rows.map((x) => (x.uid === row.uid ? { ...x, ...patch } : x)) });
+  const total = rows.reduce((n, x) => n + (Number(x.quantity) || 0), 0);
+  const value = rows.reduce((n, x) => n + (Number(x.quantity) || 0) * (Number(x.costPrice) || 0), 0);
+  return (
+    <Card>
+      <CardHead title="Stock" meta="What this product has in the shop. Orders of it pick from this list, and printing takes it out of stock." />
+      <label className="mt-4 flex items-center gap-3 text-sm">
+        <Switch checked={product.tracksStock} onChange={(v) => onChange({ tracksStock: v, ...(v && !rows.length ? { stock: [blankStock()] } : {}) })} label="Keep stock of this product" />
+        <span><span className="font-medium">Keep stock of this product</span> <span className="text-fg-3">· e.g. card designs, mug colours, shirt sizes</span></span>
+      </label>
+
+      {product.tracksStock && (
+        <div className="mt-5 animate-rise">
+          <div className="hidden grid-cols-[7rem_minmax(0,1.6fr)_6.5rem_6rem_6rem_6rem_2.25rem] gap-2 px-1 pb-2 text-xs font-medium text-fg-3 lg:grid">
+            <span>Code</span><span>What it is</span><span>In stock ({unit})</span><span>Our cost</span><span>Sale price</span><span>Low at</span><span />
+          </div>
+          <ul className="space-y-2">
+            {rows.map((x, i) => (
+              <li key={x.uid} className="grid animate-rise grid-cols-2 items-start gap-2 rounded-2xl bg-raised/50 p-3 lg:grid-cols-[7rem_minmax(0,1.6fr)_6.5rem_6rem_6rem_6rem_2.25rem] lg:bg-transparent lg:p-0">
+                <Input id={`st-code-${i}`} aria-label="Code" placeholder="1663, RED-L…" value={x.code} error={errors[`stock.${i}.code`]}
+                  onChange={(e) => set(x, { code: e.target.value.toUpperCase() })} />
+                <Input id={`st-name-${i}`} aria-label="What it is" placeholder="Maroon card, gold border" value={x.name} error={errors[`stock.${i}.name`]}
+                  onChange={(e) => set(x, { name: e.target.value })} />
+                {x._id ? (
+                  <p className="flex h-11 items-center gap-1 px-1 text-sm tabular-nums" title="Change stock from the Inventory page (purchase, used, count)">
+                    <span className={`font-medium ${Number(x.quantity) <= Number(x.reorderLevel || 0) ? 'text-warn' : ''}`}>{Number(x.quantity).toLocaleString('en-US')}</span>
+                    <span className="text-xs text-fg-3">{unit}</span>
+                  </p>
+                ) : (
+                  <Input id={`st-qty-${i}`} aria-label={`In stock (${unit})`} type="number" min="0" placeholder="0" value={x.quantity} onChange={(e) => set(x, { quantity: e.target.value })} />
+                )}
+                <Input id={`st-cost-${i}`} aria-label="Our cost per unit" type="number" min="0" step="any" placeholder="Cost" value={x.costPrice} onChange={(e) => set(x, { costPrice: e.target.value })} />
+                <Input id={`st-sale-${i}`} aria-label="Sale price per unit" type="number" min="0" step="any" placeholder={String(product.defaultPrice || 'Price')} value={x.salePrice} onChange={(e) => set(x, { salePrice: e.target.value })} />
+                <Input id={`st-low-${i}`} aria-label="Warn when stock falls to" type="number" min="0" placeholder="Low at" value={x.reorderLevel} onChange={(e) => set(x, { reorderLevel: e.target.value })} />
+                <Button size="icon" variant="ghost" className="mt-1" aria-label={`Remove ${x.code || 'this item'}`}
+                  onClick={() => onChange({ stock: rows.filter((y) => y.uid !== x.uid) })}><Trash2 {...ICON} /></Button>
+              </li>
+            ))}
+          </ul>
+          {rows.length === 0 && <p className="rounded-2xl border border-dashed border-line-strong px-4 py-6 text-center text-sm text-fg-2">No stock yet. Add the first design, size or colour.</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button icon={Plus} onClick={() => onChange({ stock: [...rows, blankStock()] })}>Add stock item</Button>
+            {rows.length > 0 && <span className="text-xs text-fg-3">{rows.length} item{rows.length === 1 ? '' : 's'} · {total.toLocaleString('en-US')} {unit} · worth {money(value)} at cost</span>}
+          </div>
+          <p className="mt-3 text-xs text-fg-3">New items start with the stock you enter. After that, stock changes on the Inventory page (purchase in, used, counted), so its history stays right. Removing an item hides it; its history is kept.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function Preview({ product }) {
   const [values, setValues] = useState({});
   const groups = groupFields(product.fields.filter((f) => f.label || f.type));
@@ -118,6 +175,10 @@ function Preview({ product }) {
           <Input id="pv-qty" label={`Quantity (${product.unit || 'piece'})`} required type="number"
             hint={Number(product.minQuantity) > 1 ? `minimum ${product.minQuantity}` : undefined} placeholder={String(product.minQuantity || 1)} />
           <Input id="pv-price" label={`Price per ${product.unit || 'piece'}`} type="number" placeholder={String(product.defaultPrice || 0)} />
+          {product.tracksStock && product.stock.some((x) => x.code) && (
+            <Select id="pv-stock" className="sm:col-span-2" label="From stock" placeholder="Choose from stock" value=""
+              options={product.stock.filter((x) => x.code).map((x) => [x.code, `${x.code} · ${x.name || '—'}${x.salePrice ? ` · ${money(Number(x.salePrice))}` : ''}`])} onChange={() => {}} />
+          )}
         </div>
         {groups.length === 0 && <p className="mt-5 text-sm text-fg-3">Add questions on the left and they appear here.</p>}
         {groups.map(([group, fields]) => (
@@ -156,6 +217,8 @@ export default function ProductEditor() {
     setProduct({
       name: t.name, description: t.description || '', unit: t.unit, defaultPrice: t.defaultPrice ?? '', minQuantity: t.minQuantity,
       inventoryCategory: t.inventoryCategory || '', active: t.active,
+      tracksStock: !!t.tracksStock || (existing.data.stock || []).length > 0,
+      stock: (existing.data.stock || []).map((x) => ({ uid: uid(), _id: x._id, code: x.code, name: x.name, quantity: x.quantity, costPrice: x.costPrice ?? '', salePrice: x.salePrice || '', reorderLevel: x.reorderLevel || '' })),
       fields: t.fields.map((f) => ({ uid: uid(), isNew: false, key: f.key, label: f.label, type: f.type, options: f.options || [], required: !!f.required, group: f.group || '', placeholder: f.placeholder || '' })),
     });
   }, [existing.data]);
@@ -189,6 +252,14 @@ export default function ProductEditor() {
       if (!f.label.trim()) er[`fields.${i}.label`] = 'Write the question';
       if (['select', 'multiselect'].includes(f.type) && !f.options.length) er[`fields.${i}.options`] = 'Add at least one choice';
     });
+    const stockRows = product.tracksStock ? product.stock.filter((x) => x.code.trim() || x.name.trim() || x.quantity !== '') : [];
+    const codes = stockRows.map((x) => x.code.trim().toUpperCase());
+    stockRows.forEach((x, i) => {
+      const at = product.stock.indexOf(x);
+      if (!x.code.trim()) er[`stock.${at}.code`] = 'Enter a code';
+      else if (codes.indexOf(codes[i]) !== i) er[`stock.${at}.code`] = 'Listed twice';
+      if (!x.name.trim()) er[`stock.${at}.name`] = 'What is it?';
+    });
     if (Object.keys(er).length) { setErrors(er); setFormError('Please fill in the highlighted fields'); play('error'); return; }
 
     const fields = withKeys(product.fields).map((f) => ({
@@ -200,16 +271,25 @@ export default function ProductEditor() {
       name: product.name.trim(), description: product.description.trim() || undefined, unit: product.unit.trim() || 'piece',
       defaultPrice: Number(product.defaultPrice) || 0, minQuantity: Math.max(1, Number(product.minQuantity) || 1),
       inventoryCategory: product.inventoryCategory || '', active: product.active, fields,
+      tracksStock: product.tracksStock,
+      ...(product.tracksStock ? { stock: stockRows.map((x) => ({
+        ...(x._id ? { _id: x._id } : { quantity: Number(x.quantity) || 0 }),
+        code: x.code.trim(), name: x.name.trim(),
+        costPrice: Number(x.costPrice) || 0, salePrice: x.salePrice === '' ? Number(product.defaultPrice) || 0 : Number(x.salePrice) || 0,
+        reorderLevel: Number(x.reorderLevel) || 0,
+      })) } : {}),
     };
     setSaving(true);
     setFormError('');
     try {
       const d = isNew ? await api('/product-types', { method: 'POST', body }) : await api(`/product-types/${id}`, { method: 'PATCH', body });
       dirty.current = false;
-      toast(isNew ? `${d.productType.name} added` : `${d.productType.name} saved`);
+      toast(`${d.productType.name} ${isNew ? 'added' : 'saved'}${d.stock?.length ? ` with ${d.stock.length} stock item${d.stock.length === 1 ? '' : 's'}` : ''}`);
       navigate('/products');
     } catch (err) {
-      setErrors(err.fieldErrors || {});
+      const fe = { ...(err.fieldErrors || {}) };
+      Object.keys(fe).forEach((k) => { const m = /^stock\.(\d+)\.(\w+)$/.exec(k); if (m) { const at = product.stock.indexOf(stockRows[Number(m[1])]); fe[`stock.${at}.${m[2]}`] = fe[k]; if (String(at) !== m[1]) delete fe[k]; } });
+      setErrors(fe);
       setFormError(err.message);
       play('error');
       setSaving(false);
@@ -238,7 +318,7 @@ export default function ProductEditor() {
               <Input id="p-price" label={`Usual price per ${product.unit || 'piece'}`} type="number" min="0" hint="Rs; 0 if it's quoted each time"
                 value={product.defaultPrice} onChange={(e) => update({ defaultPrice: e.target.value })} />
               <Input id="p-min" label="Minimum quantity" type="number" min="1" value={product.minQuantity} onChange={(e) => update({ minQuantity: e.target.value })} />
-              <Select id="p-stock" label="Takes stock from" placeholder="Nothing from stock" options={INVENTORY_CATEGORIES}
+              <Select id="p-stock" label="Stock group" hint="for the Inventory page" placeholder="Other" options={INVENTORY_CATEGORIES}
                 value={product.inventoryCategory} onChange={(e) => update({ inventoryCategory: e.target.value })} />
               <Textarea id="p-desc" className="sm:col-span-2" label="Description" hint="optional" rows={2}
                 value={product.description} onChange={(e) => update({ description: e.target.value })} />
@@ -248,6 +328,8 @@ export default function ProductEditor() {
               </label>
             </div>
           </Card>
+
+          <StockEditor product={product} errors={errors} onChange={(patch) => { update(patch); setErrors({}); }} />
 
           <Card>
             <CardHead title="Order form" meta="The questions asked when someone orders this. Mark the ones that must be answered as required."
