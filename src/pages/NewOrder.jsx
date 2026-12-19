@@ -14,7 +14,7 @@ import { motion } from 'motion/react';
 import { fileNameOf } from '../lib/fileHelper.js';
 import { api, useApi, useDebounced } from '../lib/api.js';
 import { CUSTOMER_TYPES, PAYMENT_METHODS } from '../lib/shop.js';
-import { fmtDate, fmtDateTime, money } from '../lib/format.js';
+import { fmtDate, fmtDateTime, money, num } from '../lib/format.js';
 import { toast } from '../lib/toast.js';
 import { play } from '../lib/sound.js';
 import { confirm } from '../lib/confirm.js';
@@ -203,12 +203,22 @@ function CustomerPicker({ value, onChange, errors }) {
 // ---------- One item ----------
 function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors, idPrefix = 'i', errPrefix = 'items', title, badge }) {
   const type = types.find((t) => t._id === item.productType);
-  const usesStock = !!type && (type.tracksStock || !!type.inventoryCategory);
+  const usesStock = !!type && (type.tracksStock || !!type.stock || !!type.inventoryCategory);
   const stock = useApi('/inventory', { product: type?._id, category: type?.inventoryCategory || undefined, limit: 200 }, { enabled: usesStock });
   const stockItems = stock.data?.items || [];
   const chosenStock = stockItems.find((s) => s.code === item.inventoryCode);
   const err = (k) => errors[`${errPrefix}.${index}.${k}`];
   const set = (patch) => onChange({ ...item, ...patch });
+  // A product with just one stock item of its own: take it from there without asking
+  const justPicked = useRef(null);
+  const own = stockItems.filter((s) => s.product?._id === type?._id);
+  const onlyCode = own.length === 1 ? own[0].code : '';
+  useEffect(() => {
+    if (!onlyCode || justPicked.current !== type?._id) return;
+    justPicked.current = null;
+    set({ inventoryCode: onlyCode });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyCode, type?._id]);
   const price = item.unitPrice !== '' ? Number(item.unitPrice) : (chosenStock?.salePrice || type?.defaultPrice || 0);
 
   // Group fields as the product type defines them
@@ -229,11 +239,11 @@ function ItemEditor({ item, index, types, onChange, onRemove, canRemove, errors,
         <div className="flex flex-wrap gap-2">
           {types.map((t) => (
             <button key={t._id} type="button" aria-pressed={item.productType === t._id}
-              onClick={() => set({ productType: t._id, inventoryCode: '', unitPrice: '', specs: {}, quantity: item.quantity || t.minQuantity })}
+              onClick={() => { justPicked.current = t._id; set({ productType: t._id, inventoryCode: '', unitPrice: '', specs: {}, quantity: item.quantity || t.minQuantity }); }}
               className={`h-9 rounded-full px-4 text-sm transition-[background-color,color,transform] duration-150 active:scale-[0.96] ${
                 item.productType === t._id ? 'bg-accent text-on-accent' : 'bg-raised text-fg-2 hover:text-fg'
               }`}>
-              {t.name}
+              {t.name}{t.stock && <span className="ml-1.5 text-xs tabular-nums opacity-70">{num(t.stock.quantity)} in stock</span>}
             </button>
           ))}
         </div>

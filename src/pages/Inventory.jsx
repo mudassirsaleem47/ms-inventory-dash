@@ -58,8 +58,32 @@ function MovementForm({ item, onDone }) {
   );
 }
 
-function ItemDetail({ id, onChanged }) {
+// What an item is sold as: its own product (same name), one of the products, or nothing
+const OWN = 'own';
+const NOT_SOLD = 'none';
+const soldAs = (v) => (v === OWN ? { ownProduct: true } : { product: v === NOT_SOLD ? null : v });
+const soldAsOptions = (products) => [[OWN, 'Its own product (same name)'], ...products.map((p) => [p._id, p.name]), [NOT_SOLD, 'Not sold, only used in the shop']];
+// Designs belong to the wedding card; paper, ink and packaging are used up, not sold
+const soldAsFor = (category, products) => (
+  category === 'card' ? products.find((p) => p.inventoryCategory === 'card')?._id || OWN
+    : ['paper', 'ink', 'packaging'].includes(category) ? NOT_SOLD : OWN);
+
+function ItemDetail({ id, products, canEdit, onChanged }) {
   const { data, error, loading, reload } = useApi(`/inventory/${id}`);
+  const [linking, setLinking] = useState(false);
+  const link = async (v) => {
+    setLinking(true);
+    try {
+      const d = await api(`/inventory/${id}`, { method: 'PATCH', body: soldAs(v) });
+      toast(d.item.product?.name ? `${d.item.code} is now stock of ${d.item.product.name}` : `${d.item.code} is not sold on orders`);
+      reload();
+      onChanged();
+    } catch (err) {
+      toast(err.message, { tone: 'error' });
+    } finally {
+      setLinking(false);
+    }
+  };
   if (loading && !data) return <Loading />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const { item, movements } = data;
@@ -78,6 +102,10 @@ function ItemDetail({ id, onChanged }) {
         {item.supplier && <Leader label={<span className="text-fg-2">Supplier</span>} value={item.supplier} />}
         {attrs.map(([k, v]) => <Leader key={k} label={<span className="text-fg-2 capitalize">{k}</span>} value={v} />)}
       </div>
+      {canEdit && (
+        <Select id="it-product" className="mt-6" label="Sold as product" hint="shows on new orders" disabled={linking}
+          options={soldAsOptions(products)} value={item.product?._id || NOT_SOLD} onChange={(e) => link(e.target.value)} />
+      )}
       <div className="mt-6"><MovementForm item={item} onDone={() => { reload(); onChanged(); }} /></div>
       <h3 className="mt-6 mb-2 text-sm font-medium">Stock history</h3>
       <ul className="space-y-2 text-sm">
@@ -98,7 +126,7 @@ function ItemDetail({ id, onChanged }) {
   );
 }
 
-const emptyItem = { code: '', name: '', product: '', category: 'other', unit: 'piece', quantity: '', reorderLevel: '', costPrice: '', salePrice: '', supplier: '' };
+const emptyItem = { code: '', name: '', product: OWN, category: 'other', unit: 'piece', quantity: '', reorderLevel: '', costPrice: '', salePrice: '', supplier: '' };
 
 function NewItemForm({ products, productId, onSaved, onCancel }) {
   const [f, setF] = useState(() => {
@@ -107,6 +135,7 @@ function NewItemForm({ products, productId, onSaved, onCancel }) {
   });
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [picked, setPicked] = useState(!!productId); // chose "Sold as" themselves
   const set = (k) => (e) => { setF((x) => ({ ...x, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); };
   const save = async (e) => {
     e.preventDefault();
@@ -114,7 +143,7 @@ function NewItemForm({ products, productId, onSaved, onCancel }) {
     const n = (v) => (v === '' ? undefined : Number(v));
     try {
       const d = await api('/inventory', { method: 'POST', body: {
-        code: f.code, name: f.name, category: f.category, product: f.product || null, unit: f.unit || 'piece', supplier: f.supplier || undefined,
+        code: f.code, name: f.name, category: f.category, ...soldAs(f.product), unit: f.unit || 'piece', supplier: f.supplier || undefined,
         quantity: n(f.quantity), reorderLevel: n(f.reorderLevel), costPrice: n(f.costPrice), salePrice: n(f.salePrice),
       } });
       toast(`${d.item.code} added to stock`);
@@ -130,12 +159,14 @@ function NewItemForm({ products, productId, onSaved, onCancel }) {
       {errors.form && <p className="rounded-2xl bg-neg/10 px-4 py-3 text-sm text-neg">{errors.form}</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <Input id="ni-code" label="Code" required placeholder="e.g. WC-1042" value={f.code} onChange={set('code')} error={errors.code} autoFocus />
-        <Select id="ni-cat" label="Category" options={INVENTORY_CATEGORIES} value={f.category} onChange={set('category')} />
+        <Select id="ni-cat" label="Category" options={INVENTORY_CATEGORIES} value={f.category}
+          onChange={(e) => setF((x) => ({ ...x, category: e.target.value, ...(picked ? {} : { product: soldAsFor(e.target.value, products) }) }))} />
       </div>
-      <Select id="ni-product" label="Sold as product" hint="its orders pick from this stock" placeholder="Not linked to a product" value={f.product}
-        options={products.map((p) => [p._id, p.name])}
+      <Select id="ni-product" label="Sold as product" hint="shows on new orders" value={f.product}
+        options={soldAsOptions(products)}
         onChange={(e) => {
           const p = products.find((x) => x._id === e.target.value);
+          setPicked(true);
           setF((x) => ({ ...x, product: e.target.value, ...(p ? { unit: p.unit, category: p.inventoryCategory || x.category, salePrice: x.salePrice || p.defaultPrice || '' } : {}) }));
         }} />
       <Input id="ni-name" label="Name" required placeholder="e.g. Maroon card with gold border" value={f.name} onChange={set('name')} error={errors.name} />
@@ -213,8 +244,8 @@ export default function Inventory() {
       </Card>
 
       <Drawer open={!!panel} onClose={() => setPanel(null)} title={panel?.mode === 'new' ? 'New stock item' : 'Stock item'}>
-        {panel?.mode === 'view' && <ItemDetail key={panel.id} id={panel.id} onChanged={list.reload} />}
-        {panel?.mode === 'new' && <NewItemForm products={products} productId={product} onSaved={(it) => { list.reload(); setPanel({ mode: 'view', id: it._id }); }} onCancel={() => setPanel(null)} />}
+        {panel?.mode === 'view' && <ItemDetail key={panel.id} id={panel.id} products={products} canEdit={can('owner', 'manager')} onChanged={() => { list.reload(); productsQ.reload(); }} />}
+        {panel?.mode === 'new' && <NewItemForm products={products} productId={product} onSaved={(it) => { list.reload(); productsQ.reload(); setPanel({ mode: 'view', id: it._id }); }} onCancel={() => setPanel(null)} />}
       </Drawer>
     </>
   );

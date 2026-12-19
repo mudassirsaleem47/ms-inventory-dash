@@ -548,3 +548,37 @@ test('a customer takes more on the same order: added apart, with stock and total
   await api('POST', `/orders/${early._id}/status`, { status: 'cancelled' });
   assert.equal((await api('POST', `/orders/${early._id}/add-items`, { items: [{ productType: shield._id, quantity: 1 }] })).status, 409);
 });
+
+test('a stock item and the product it is sold as stay linked', async () => {
+  // Added in both places with the same name
+  const loose = await api('POST', '/inventory', { code: 'dm-6', name: 'Diamond 6inch', quantity: 16, costPrice: 400, salePrice: 900 });
+  assert.equal(loose.status, 201);
+  assert.ok(!loose.body.item.product);
+  const pt = await api('POST', '/product-types', { name: 'diamond  6inch' });
+  assert.equal(pt.body.stock.length, 1);
+  assert.equal(pt.body.productType.tracksStock, true);
+
+  // Added in Inventory only: it becomes a product that orders can use
+  const own = await api('POST', '/inventory', { code: 'STD-1', name: 'Standy', quantity: 10, salePrice: 2500, ownProduct: true });
+  assert.equal(own.body.item.product.name, 'Standy');
+  const listed = (await api('GET', '/product-types')).body.productTypes.find((t) => t.name === 'Standy');
+  assert.equal(listed.stock.quantity, 10);
+  assert.equal(listed.defaultPrice, 2500);
+
+  // A second one with the same name joins the same product
+  const second = await api('POST', '/inventory', { code: 'STD-2', name: 'standy', ownProduct: true });
+  assert.equal(second.body.item.product._id, listed._id);
+
+  // A repeated code makes no product
+  const dup = await api('POST', '/inventory', { code: 'std-1', name: 'Never made', ownProduct: true });
+  assert.equal(dup.status, 400);
+  assert.ok(!(await api('GET', '/product-types?all=true')).body.productTypes.some((t) => t.name === 'Never made'));
+
+  // Unlinking keeps everything else as it was
+  const off = await api('PATCH', `/inventory/${loose.body.item._id}`, { product: null });
+  assert.ok(!off.body.item.product);
+  assert.equal(off.body.item.salePrice, 900);
+  assert.equal(off.body.item.active, true);
+  const on = await api('PATCH', `/inventory/${loose.body.item._id}`, { ownProduct: true });
+  assert.equal(on.body.item.product._id, pt.body.productType._id);
+});

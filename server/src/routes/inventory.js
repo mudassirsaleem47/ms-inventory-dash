@@ -4,6 +4,7 @@ import { InventoryItem, StockMovement, INVENTORY_CATEGORIES } from '../models/In
 import { requireRole } from '../middleware/auth.js';
 import { HttpError, escapeRegex, notFound, paging, parse } from '../lib/http.js';
 import { moveStock } from '../services/stock.js';
+import { markTracksStock, productForItem } from '../services/productStock.js';
 
 export const inventoryRouter = Router();
 
@@ -12,6 +13,7 @@ const itemBody = z.object({
   name: z.string().trim().min(2),
   category: z.enum(INVENTORY_CATEGORIES).default('other'),
   product: z.string().regex(/^[a-f\d]{24}$/i).nullable().optional(),
+  ownProduct: z.boolean().optional(), // sold under its own name: use that product, or make it
   unit: z.string().trim().default('piece'),
   quantity: z.number().min(0).default(0), // opening stock, only on create
   reorderLevel: z.number().min(0).default(0),
@@ -56,19 +58,31 @@ inventoryRouter.get('/:id', async (req, res) => {
 });
 
 inventoryRouter.post('/', requireRole('owner', 'manager'), async (req, res) => {
-  const { quantity, ...body } = parse(itemBody, req.body);
+  const { quantity, ownProduct, ...body } = parse(itemBody, req.body);
+  body.code = body.code.toUpperCase();
+  // before making a product for it, so a repeated code leaves nothing behind
+  if (await InventoryItem.exists({ code: body.code })) {
+    throw new HttpError(400, 'Please fix the highlighted fields', [{ field: 'code', message: `${body.code} is already used in Inventory` }]);
+  }
+  if (ownProduct) body.product = (await productForItem(body))._id;
+  if (body.product) await markTracksStock(body.product);
   const item = await InventoryItem.create({ ...body, quantity: 0 });
   if (quantity > 0) {
     await moveStock(item._id, quantity, { type: 'in', reason: 'Opening stock', unitCost: body.costPrice, by: req.user._id });
   }
-  res.status(201).json({ item: await InventoryItem.findById(item._id) });
+  res.status(201).json({ item: await InventoryItem.findById(item._id).populate('product', 'name') });
 });
 
 // Quantity is never edited directly: use movements below
 inventoryRouter.patch('/:id', requireRole('owner', 'manager'), async (req, res) => {
-  const body = parse(itemBody.omit({ quantity: true }).partial(), req.body);
-  const item = await InventoryItem.findByIdAndUpdate(req.params.id, body, { returnDocument: 'after', runValidators: true });
-  if (!item) throw notFound('Inventory item');
+  // Only what was sent: partial() would still fill in the defaults and wipe prices
+  const { ownProduct, ...all } = parse(itemBody.omit({ quantity: true }).partial(), req.body);
+  const body = Object.fromEntries(Object.entries(all).filter(([k]) => k in req.body));
+  const before = await InventoryItem.findById(req.params.id);
+  if (!before) throw notFound('Inventory item');
+  if (ownProduct) body.product = (await productForItem({ name: before.name, unit: before.unit, salePrice: before.salePrice, ...body }))._id;
+  if (body.product) await markTracksStock(body.product);
+  const item = await InventoryItem.findByIdAndUpdate(req.params.id, body, { returnDocument: 'after', runValidators: true }).populate('product', 'name');
   res.json({ item });
 });
 

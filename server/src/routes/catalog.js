@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ProductType, FIELD_TYPES } from '../models/ProductType.js';
 import { InventoryItem, INVENTORY_CATEGORIES } from '../models/Inventory.js';
 import { moveStock } from '../services/stock.js';
+import { linkStockByName, uniqueSlug } from '../services/productStock.js';
 import { Customer, CUSTOMER_TYPES } from '../models/Customer.js';
 import { Order } from '../models/Order.js';
 import { Payment } from '../models/Finance.js';
@@ -106,14 +107,6 @@ function checkFields(fields = []) {
   return fields.map((f) => ({ ...f, options: f.options.filter(Boolean), group: f.group || undefined, placeholder: f.placeholder || undefined }));
 }
 
-const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'product';
-
-async function uniqueSlug(base, ignoreId) {
-  let slug = base;
-  for (let n = 2; await ProductType.exists({ slug, ...(ignoreId ? { _id: { $ne: ignoreId } } : {}) }); n += 1) slug = `${base}-${n}`;
-  return slug;
-}
-
 productTypesRouter.get('/', async (req, res) => {
   const filter = req.query.all === 'true' ? {} : { active: true };
   const types = await ProductType.find(filter).sort({ name: 1 });
@@ -139,13 +132,14 @@ productTypesRouter.get('/:id', async (req, res) => {
 productTypesRouter.post('/', requireRole('owner', 'manager'), async (req, res) => {
   const body = parse(productTypeBody, req.body);
   body.fields = checkFields(body.fields);
-  body.slug = await uniqueSlug(body.slug || slugify(body.name));
+  body.slug = await uniqueSlug(body.slug || body.name);
   if (!body.inventoryCategory) delete body.inventoryCategory;
   const { stock, ...fields } = body;
   if (stock?.length) fields.tracksStock = true;
   await checkStock(stock);
   const t = await ProductType.create(fields);
   await syncStock(t, stock, req.user._id);
+  await linkStockByName(t);
   res.status(201).json({ productType: t, stock: await productStock(t._id) });
 });
 
